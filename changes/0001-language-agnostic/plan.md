@@ -71,6 +71,11 @@ Each step ends with `python scripts/gate.py check` and the acceptance tests it t
 ## Open questions
 1. **Spec amendment:** may the spec's TypeScript command in section 3 read
    `npx --no-install vitest run --reporter=json --outputFile=<temp file> --dir=tests/acceptance <folders>`?
+2. **`pr-check` fails on this PR** with `0000-repo-init: spec is draft; a human must approve
+   it`, because section 8 of the spec adds a step to `changes/0000-repo-init/plan.md`, and
+   the template ships 0000 as a draft on purpose. PR #5, which added 0000, failed the same
+   check and was merged anyway. Keep the step (and merge past this check, as with #5), or
+   drop it from this change (a spec change)?
 
 ## Files touched
 - `scripts/gate.py` (steps 1–4)
