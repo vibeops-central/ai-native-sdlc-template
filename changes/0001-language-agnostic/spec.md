@@ -88,7 +88,8 @@ they are, because the gate and its own tests are Python in every repo.
 spec and plan (written for `src/greet.ts`), `tests/acceptance/0001-greet/greet.test.ts`
 with the same four behaviours, a `package.json` with Vitest and TypeScript as dev
 dependencies and a `test` script, and an `sdlc.toml` with `language = "typescript"`. The
-example's change stays `draft`, as the Python one does.
+example's change stays `draft`, as the Python one does. It is checked once by hand before
+merge (Decision 3), not in the template's CI.
 
 ### 8. Docs
 - `docs/sdlc.md` gets a "Languages" section: the supported languages, how to set one,
@@ -102,7 +103,8 @@ example's change stays `draft`, as the Python one does.
 ### 9. Python stays as it is
 With `python` (or no key), every existing test in `tests/sdlc/` passes with no change to its
 assertions. The only differences a Python repo sees are the stricter "did it run" check in
-section 3 and the config warning in section 4.
+section 3 and the config warning in section 4, so both languages behave the same
+(Decision 1).
 
 ## Edge cases
 - **No approved changes:** `gate.py test` prints `No approved changes with acceptance tests
@@ -144,16 +146,15 @@ on `PATH` that writes a Vitest-shaped report, so the tests don't need Node or th
 | 19 | `docs/examples/greet-ts/` has the change, a `.test.ts`, a `package.json` with Vitest, and `sdlc.toml` set to `typescript` | `test_typescript_example_ships` |
 | 20 | `docs/sdlc.md` has a "Languages" section naming both languages and how to add one; `AGENTS.md` names the `language` setting | `test_docs_name_languages` |
 
+## Decisions
+Natu answered these on 2026-12-13, on a call.
+1. **The "did it run" check applies to Python too.** Python and TypeScript behave the same
+   way (sections 3 and 4). A Python repo whose config silently skips an approved test now
+   fails. This is the one deliberate change to Python behaviour.
+2. **Runner config changes only warn**, in both lock modes (section 4).
+3. **The TypeScript example is checked once by hand** before merge, not in the template's
+   CI. The output goes in the PR.
+
 ## Open questions
-1. **Stricter check for Python too.** Sections 3 and 4 also apply to Python repos, so a
-   Python repo whose config silently skips an approved test now fails. The intent says
-   Python behaves "exactly as today". I suggest the stricter check anyway, since it only
-   fails where tests were silently not run. Natu to confirm.
-2. **Lock on and config changes.** Section 4 only warns. Should it fail the PR when the lock
-   is on, as edits to approved tests do? I suggest warn only for now, because
-   `package.json` and `pyproject.toml` change for many ordinary reasons.
-3. **Running the TypeScript example in the template's own CI.** It would need Node and an
-   `npm` download in this repo's CI. I suggest not, and checking the example by hand once
-   before merge, with the output in the PR.
-4. **Template tests.** `tests/sdlc/test_template.py` fails on this branch while this change
+1. **Template tests.** `tests/sdlc/test_template.py` fails on this branch while this change
    folder exists. As decided in the intent, the folder comes out by hand at merge.
