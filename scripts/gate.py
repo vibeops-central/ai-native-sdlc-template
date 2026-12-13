@@ -315,8 +315,10 @@ def run_tests(lang: str, folders: list[str], report: Path) -> tuple[int, Results
         cmd = [sys.executable, "-m", "pytest", "-q", "-o", "junit_family=xunit1",
                f"--junitxml={report}", *folders]
     else:
+        # --dir keeps Vitest inside tests/acceptance/. Its folder arguments are only
+        # substring filters, so without it docs/examples/greet-ts/tests/acceptance/... ran too.
         cmd = ["npx", "--no-install", "vitest", "run", "--reporter=json",
-               f"--outputFile={report}", *folders]
+               f"--outputFile={report}", "--dir=tests/acceptance", *folders]
     try:
         code = subprocess.call(cmd, cwd=ROOT)
     except OSError:
