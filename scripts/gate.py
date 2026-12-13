@@ -25,11 +25,16 @@ an acceptance folder are tests and which runner `gate.py test` uses.
 
 from __future__ import annotations
 
+import ast
 import hashlib
+import json
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
+import xml.etree.ElementTree as ET
+from fnmatch import fnmatch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -157,6 +162,21 @@ def read_lock(change: Path) -> str | None:
     return None
 
 
+def is_test_file(path: Path, lang: str) -> bool:
+    return any(fnmatch(path.name, pattern) for pattern in LANGUAGES[lang]["tests"])
+
+
+def test_files(folder: Path, lang: str) -> list[Path]:
+    """The test files of `lang` in an acceptance folder (helpers and fixtures are not)."""
+    if not folder.is_dir():
+        return []
+    return sorted(
+        p for p in folder.rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts and "node_modules" not in p.parts
+        and is_test_file(p, lang)
+    )
+
+
 def has_tests(folder: Path) -> bool:
     return folder.is_dir() and any(p.is_file() and "__pycache__" not in p.parts for p in folder.rglob("*"))
 
@@ -184,6 +204,15 @@ def check_change(change: Path, warnings: list[str] | None = None) -> list[str]:
     if not has_tests(tests):
         problems.append(f"{name}: spec is {status} but tests/acceptance/{name}/ has no tests")
         return problems
+
+    lang = language_or_none()
+    if lang is not None:
+        for other in (o for o in LANGUAGES if o != lang):
+            for f in test_files(tests, other):
+                problems.append(
+                    f"{name}: {f.relative_to(ROOT).as_posix()} is a {other} test, "
+                    f"but this repo's language is {lang}."
+                )
 
     locked = read_lock(change)
     if lock_enabled():
@@ -232,21 +261,142 @@ def cmd_check() -> int:
 
 
 def cmd_test() -> int:
-    """Run acceptance tests for approved or done changes. Drafts are expected to fail."""
+    """Run acceptance tests for approved or done changes. Drafts are expected to fail.
+
+    The runner's exit code is not enough: config outside the acceptance folder can stop
+    tests from running. So the gate asks the runner for a report and checks that every
+    test file ran, every test in it passed and (Python) every test it can see was run.
+    """
     try:
-        language()
+        lang = language()
     except SettingsError as e:
         print(e)
         return 1
-    paths = [
-        str(ACCEPTANCE / c.name)
-        for c in all_changes()
-        if spec_status(c) in APPROVED and has_tests(ACCEPTANCE / c.name)
-    ]
-    if not paths:
+    changes = [c for c in all_changes() if spec_status(c) in APPROVED and has_tests(ACCEPTANCE / c.name)]
+    if not changes:
         print("No approved changes with acceptance tests yet.")
         return 0
-    return subprocess.call([sys.executable, "-m", "pytest", "-q", *paths], cwd=ROOT)
+    folders = [f"tests/acceptance/{c.name}/" for c in changes]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / ("report.xml" if lang == "python" else "report.json")
+        code, results = run_tests(lang, folders, report)
+    if results is None:
+        print(RUNNER_MISSING[lang])
+        return code or 1
+
+    problems = [p for c in changes for p in check_results(c, lang, results)]
+    if problems:
+        print("\nAcceptance tests did not all run and pass:")
+        print("\n".join(f"  ✗ {p}" for p in problems))
+        return code or 1
+    if code:
+        return code
+    count = sum(len(test_files(ACCEPTANCE / c.name, lang)) for c in changes)
+    print(f"\nAcceptance tests ran and passed: {count} file(s) in {len(changes)} approved change(s).")
+    return 0
+
+
+RUNNER_MISSING = {
+    "python": "Could not run pytest, or it wrote no report. Install it first (pip install pytest).",
+    "typescript": "Could not run Vitest. Install the project's dependencies first (npm ci).",
+}
+
+# results: {resolved test file path: [(test name, passed?, status)]}
+Results = dict[Path, list[tuple[str, bool, str]]]
+
+
+def run_tests(lang: str, folders: list[str], report: Path) -> tuple[int, Results | None]:
+    """Run the language's runner on the folders. Returns its exit code and the parsed report."""
+    if lang == "python":
+        cmd = [sys.executable, "-m", "pytest", "-q", "-o", "junit_family=xunit1",
+               f"--junitxml={report}", *folders]
+    else:
+        cmd = ["npx", "--no-install", "vitest", "run", "--reporter=json",
+               f"--outputFile={report}", *folders]
+    try:
+        code = subprocess.call(cmd, cwd=ROOT)
+    except OSError:
+        return 127, None
+    if not report.is_file():
+        return code, None
+    try:
+        return code, (read_junit(report) if lang == "python" else read_vitest(report))
+    except (ET.ParseError, json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        return code, None
+
+
+def read_junit(report: Path) -> Results:
+    """pytest's xunit1 report. Its `file` is relative to pytest's rootdir."""
+    results: Results = {}
+    for case in ET.parse(report).getroot().iter("testcase"):
+        file = case.get("file")
+        if not file:
+            continue
+        bad = [child.tag for child in case if child.tag in ("failure", "error", "skipped")]
+        status = bad[0] if bad else "passed"
+        results.setdefault(Path(file), []).append((case.get("name", ""), not bad, status))
+    return results
+
+
+def read_vitest(report: Path) -> Results:
+    """Vitest's JSON report. It names files by absolute path."""
+    results: Results = {}
+    for entry in json.loads(report.read_text(encoding="utf-8"))["testResults"]:
+        tests = results.setdefault(Path(entry["name"]).resolve(), [])
+        for a in entry.get("assertionResults", []):
+            status = a.get("status", "unknown")
+            tests.append((a.get("title") or a.get("fullName", ""), status == "passed", status))
+    return results
+
+
+def reported(path: Path, results: Results) -> list[tuple[str, bool, str]] | None:
+    """The report's tests for one acceptance test file, matching resolved or relative paths."""
+    if path.resolve() in results:
+        return results[path.resolve()]
+    rel = path.relative_to(ROOT).as_posix()
+    for key, tests in results.items():
+        k = key.as_posix()
+        if not key.is_absolute() and (rel == k or rel.endswith("/" + k)):
+            return tests
+    return None
+
+
+def python_test_names(path: Path) -> set[str]:
+    """test_* functions, and test_* methods of Test* classes, that `ast` can see."""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (SyntaxError, UnicodeDecodeError):
+        return set()
+    funcs = (ast.FunctionDef, ast.AsyncFunctionDef)
+    names = {n.name for n in tree.body if isinstance(n, funcs) and n.name.startswith("test_")}
+    for cls in (n for n in tree.body if isinstance(n, ast.ClassDef) and n.name.startswith("Test")):
+        methods = [n for n in cls.body if isinstance(n, funcs)]
+        if any(m.name == "__init__" for m in methods):
+            continue  # pytest does not collect such classes
+        names |= {m.name for m in methods if m.name.startswith("test_")}
+    return names
+
+
+def check_results(change: Path, lang: str, results: Results) -> list[str]:
+    """Problems with one approved change's test run, naming the change, file and test."""
+    problems = []
+    for path in test_files(ACCEPTANCE / change.name, lang):
+        rel = path.relative_to(ROOT).as_posix()
+        tests = reported(path, results)
+        if not tests:
+            problems.append(f"{change.name}: {rel} did not run. Check the test-runner config.")
+            continue
+        for test, passed, status in tests:
+            if not passed:
+                problems.append(f"{change.name}: {rel}: test '{test}' did not pass ({status}).")
+        if lang == "python":
+            ran = {test.split("[", 1)[0] for test, _, _ in tests}
+            for missing in sorted(python_test_names(path) - ran):
+                problems.append(
+                    f"{change.name}: {rel}: test '{missing}' did not run. Check the test-runner config."
+                )
+    return problems
 
 
 def is_rule_file(path: str) -> bool:
