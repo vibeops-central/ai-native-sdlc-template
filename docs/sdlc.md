@@ -51,7 +51,8 @@ file, so the switch itself goes through the full loop.
 | An approved spec has a plan and acceptance tests | CI: `gate.py check` |
 | Edits to approved acceptance tests are visible | Lock off: CI warning + hook log. Lock on: CI fails |
 | The agent can't edit approved tests or the lock, or run the lock | Lock on only: Claude Code hook (`.claude/hooks/`) |
-| Approved acceptance tests pass | CI: `gate.py test` |
+| Approved acceptance tests ran and passed (every test file, every test, read from the runner's report) | CI: `gate.py test` |
+| Changes to test-runner config are visible | CI warning: `gate.py pr-check` |
 | Plan matches the diff, scope, evidence of "done", risk class | Review, against `REVIEW.md` |
 
 The hook covers Claude Code's file tools and obvious shell commands; it is a guardrail, not
@@ -96,6 +97,64 @@ branch that you throw away. Do not merge it.
    git switch main
    git branch -D try-sdlc
    ```
+
+## Languages
+
+The gate and its own tests are Python in every repo. The language setting decides how your
+acceptance tests are found and run. Set it in `sdlc.toml`:
+
+```toml
+language = "python"      # the default if the line is missing
+language = "typescript"
+```
+
+| Language | Acceptance test files | `gate.py test` runs |
+|---|---|---|
+| python | `test_*.py`, `*_test.py` | `python -m pytest` |
+| typescript | `*.test.ts`, `*.spec.ts` (also `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`) | `npx --no-install vitest run` |
+
+In both languages, `gate.py test` reads the runner's report and fails unless every test file
+in an approved change's acceptance folder ran, and every test in it passed. Skipped tests
+count as not passed. This catches config outside the folder (a Vitest `exclude`, a root
+`conftest.py`) that stops tests from running without touching them. `gate.py check` fails if
+an approved acceptance folder holds tests of the other language, and `gate.py pr-check` warns
+when a PR changes test-runner config (`conftest.py`, `pytest.ini`, `pyproject.toml`,
+`setup.cfg`, `tox.ini`; or `vitest.config.*`, `vite.config.*`, `vitest.workspace.*`,
+`package.json`). One language per repo.
+
+For TypeScript, the gate never downloads anything: install the project's dependencies first
+with `npm ci`. CI does this, and sets up Node 22, only when `gate.py language` says
+`typescript`.
+
+### Try it in TypeScript
+
+Follow "Try it" above, with these changes:
+
+1. Copy the TypeScript example in, and install its dependencies (Node 22 or later):
+   ```bash
+   git switch -c try-sdlc
+   cp -r docs/examples/greet-ts/. .
+   npm ci
+   ```
+   This also sets `language = "typescript"` in `sdlc.toml`.
+2. The function goes in `src/greet.ts`, and the tests are in
+   `tests/acceptance/0001-greet/greet.test.ts`.
+3. The gates are the same commands: `python scripts/gate.py check` and
+   `python scripts/gate.py test` (or `npm test`).
+
+### Add a language
+
+Add one language per change, through the full loop (it changes the gate tooling, so it is
+higher risk). The change adds:
+
+1. An entry in `LANGUAGES` in `scripts/gate.py`: its test-file patterns and its runner
+   config files.
+2. Its runner in `run_tests`, asking for a machine-readable report, and a reader for that
+   report.
+3. CI setup for its toolchain in `.github/workflows/sdlc-gates.yml`, only for that language.
+4. An example in `docs/examples/`, and a row in the table above.
+
+Python and TypeScript need no change when a third language is added.
 
 ## Start a change
 
@@ -144,12 +203,13 @@ a draft. Do it in one pull request:
 ```
 AGENTS.md / CLAUDE.md      rules every agent follows (CLAUDE.md imports AGENTS.md)
 REVIEW.md                  the review policy
-sdlc.toml                  settings: acceptance_lock (off by default)
+sdlc.toml                  settings: acceptance_lock (off by default), language (python by default)
 .sdlc/acceptance-edits.jsonl  log of agent edits to approved tests (made by the hook; committed, append-only)
 changes/                   one folder per change: intent, spec, plan (and lock, if on);
                            0000-repo-init is the repo setup
 docs/templates/            templates used by `gate.py new`
 docs/examples/greet/       the example change for "Try it"
+docs/examples/greet-ts/    the same example in TypeScript (Vitest)
 tests/acceptance/          acceptance tests, one folder per change
 tests/sdlc/                tests for the gate tooling itself
 evals/                     cases to re-run when rules, skills or hooks change (rule files)

@@ -28,6 +28,8 @@ The author of a change (human or agent) cannot be its approver.
 - [ ] **Scope:** does it do only what the intent asks?
 - [ ] **Open questions:** anything parked in the spec or plan still unanswered?
 - [ ] **Size:** could a human read this diff properly? If not, ask for it to be split.
+- [ ] **Runner config:** if CI warns "this PR changes test-runner config", check it does not
+      stop acceptance tests from running.
 
 ## The human approver
 

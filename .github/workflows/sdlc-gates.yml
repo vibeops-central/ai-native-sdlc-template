@@ -13,6 +13,19 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pytest
+      - name: Language (from sdlc.toml)
+        id: lang
+        run: |
+          lang="$(python scripts/gate.py language)" || { echo "$lang"; exit 1; }
+          echo "language=$lang" >> "$GITHUB_OUTPUT"
+      - name: Set up Node (TypeScript repos only)
+        if: steps.lang.outputs.language == 'typescript'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies with npm ci (TypeScript repos only)
+        if: steps.lang.outputs.language == 'typescript'
+        run: npm ci
       - name: Gates (intent, spec, plan, acceptance tests; lock if on)
         run: python scripts/gate.py check
       - name: Change class (docs-only, or an approved change)

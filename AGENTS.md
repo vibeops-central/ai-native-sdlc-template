@@ -66,9 +66,17 @@ the class, use the stricter one.
 
 ```bash
 python scripts/gate.py check            # the SDLC gates (what CI runs)
+python scripts/gate.py test             # acceptance tests of approved changes
 python scripts/gate.py pr-check main    # the change-class check CI runs on a PR
+python scripts/gate.py language         # the repo's language
 python -m pytest                        # all tests
 ```
+
+The repo's language is set by `language` in `sdlc.toml`: `python` (the default) or
+`typescript`. Write acceptance tests in that language. `gate.py test` runs them with its
+runner (pytest, or Vitest through `npx`; run `npm ci` first) and fails unless every test file
+ran and every test passed. A skipped test is not a pass. Never change test-runner config to
+make tests stop running; `pr-check` flags such changes for the reviewer.
 
 ## Project-specific rules
 
