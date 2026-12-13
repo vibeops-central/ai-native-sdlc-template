@@ -1,7 +1,9 @@
 # Spec: 0001-language-agnostic
 
-Status: draft
+Status: approved
 Risk: higher
+<!-- Approved by Natu (@nlauchande) on 2026-12-13, on a call. Claude set this line on his
+     instruction. The acceptance lock is off, so there is no acceptance.lock to write. -->
 <!-- draft -> approved (a human sets this here AND in intent.md; if sdlc.toml turns the lock on, they also run `python scripts/gate.py lock 0001-language-agnostic`) -> done -->
 <!-- Risk: higher, because this change edits the gate tooling, CI and the agent's rules. -->
 
