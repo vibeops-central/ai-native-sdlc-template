@@ -1,7 +1,8 @@
 # Intent: 0001-language-agnostic
 
-Status: draft
-<!-- draft -> approved: a human approves the intent and the spec together. -->
+Status: approved
+<!-- Approved by Natu (@nlauchande) on 2026-12-13, on a call. Claude set this line on his
+     instruction. The spec is still a draft and needs its own approval. -->
 **Owner (human):** @nlauchande
 **Date:** 2026-12-13
 
@@ -58,3 +59,6 @@ for the agents and reviewers who work in it.
   for example through a test-runner config file outside the acceptance folder. The spec
   must say how the gate checks this for each language.
 - Adding a third language later must need no change to how Python or TypeScript work.
+- The template ships with only `changes/0000-repo-init/`. This change's folder is removed by
+  hand when the PR merges, as in PR #3. The `gate.py close` step from issue #9 is left for a
+  later change. Until then, the two template tests that expect only 0000 fail on this branch.
