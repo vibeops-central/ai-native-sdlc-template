@@ -13,9 +13,8 @@ Status: draft
 ## Problem
 The template works only for Python projects. `gate.py test` runs the approved acceptance
 tests with pytest, CI installs only Python and pytest, and `pyproject.toml`, the `0001-greet`
-example and the docs all assume Python. A TypeScript project cannot be made from the
-template. Blobsmash (TypeScript, Vite, Vitest) has a hand-ported copy of the process instead,
-and that copy misses every later fix to the template.
+example and the docs all assume Python. A project in any other language, such as
+TypeScript, cannot use the template as it is.
 
 Python only was a deliberate choice: it kept the gate simple, and it meant the gate knew how
 approved acceptance tests run, so they could not stop running unnoticed. This change reverses
@@ -46,8 +45,6 @@ for the agents and reviewers who work in it.
 ## Out of scope
 - Any language other than Python and TypeScript. Each one is a later change of its own.
 - Repos that mix languages. A repo has one language.
-- Rebuilding Blobsmash from the template. That is a separate change in the Blobsmash repo,
-  after this one merges.
 - Rewriting `gate.py` or the hook in another language. A TypeScript repo still needs
   Python 3.11+ for the tooling.
 - A gate for plan approval (a gap against the playbook), and the other open issues
