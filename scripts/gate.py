@@ -439,6 +439,18 @@ def edit_log_changes(base: str) -> tuple[list[str], int]:
     return added, removed
 
 
+def runner_config_files(files: list[str], lang: str) -> list[str]:
+    """Changed files that configure the language's test runner."""
+    found = []
+    for f in files:
+        name = f.rsplit("/", 1)[-1]
+        if f.startswith("tests/acceptance/") and name == "conftest.py":
+            continue  # part of an acceptance folder, so the lock and review already cover it
+        if any(fnmatch(name, pattern) for pattern in LANGUAGES[lang]["config"]):
+            found.append(f)
+    return found
+
+
 def cmd_pr_check(base: str) -> int:
     """Docs-only PRs pass. Any other PR needs an approved change folder."""
     try:
@@ -477,6 +489,14 @@ def cmd_pr_check(base: str) -> int:
             warnings.append(f"agent edit to approved acceptance tests logged in {EDIT_LOG}: {entry}")
         if removed:
             warnings.append(f"{removed} line(s) were removed from {EDIT_LOG}. The log is append-only.")
+
+    # Runner config can stop acceptance tests from running without touching them.
+    config = runner_config_files(files, language())
+    if config:
+        warnings.append(
+            f"this PR changes test-runner config ({', '.join(config)}). "
+            "Reviewer: check it does not stop acceptance tests from running."
+        )
 
     if not problems and all(is_docs_file(f) for f in files):
         print(f"docs-only PR ({len(files)} file(s)): needs review, no change folder.")
