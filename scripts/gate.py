@@ -291,6 +291,9 @@ def cmd_test() -> int:
         print("\n".join(f"  ✗ {p}" for p in problems))
         return code or 1
     if code:
+        runner = "pytest" if lang == "python" else "Vitest"
+        print(f"\n{runner} exited with code {code}, though every acceptance test in the report "
+              "passed. See its output above.")
         return code
     count = sum(len(test_files(ACCEPTANCE / c.name, lang)) for c in changes)
     print(f"\nAcceptance tests ran and passed: {count} file(s) in {len(changes)} approved change(s).")
