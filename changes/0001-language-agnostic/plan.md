@@ -2,7 +2,10 @@
 
 Keep this true. If the work drifts from the plan, update it in the same commit.
 
-<!-- Draft for Natu's review. The build starts after his go-ahead. -->
+Status: approved
+<!-- Approved by Natu (@nlauchande) on 2026-12-13, on a call, with his go-ahead to build
+     (including the one-time Vitest download in the agent's sandbox for step 8). Claude set
+     this line on his instruction. The gate does not read a plan's status. -->
 
 ## Steps
 Each step ends with `python scripts/gate.py check` and the acceptance tests it targets
