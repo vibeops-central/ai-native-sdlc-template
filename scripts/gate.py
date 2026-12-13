@@ -9,6 +9,7 @@ acceptance tests live in tests/acceptance/<NNNN-slug>/.
     python scripts/gate.py test             run the acceptance tests of approved changes
     python scripts/gate.py pr-check <base>  run in CI on a PR: docs-only, or an approved change
     python scripts/gate.py lock <change>    a HUMAN runs this (only when the lock is on)
+    python scripts/gate.py language         print the repo's language (python or typescript)
 
 Two modes, set in sdlc.toml:
 
@@ -17,6 +18,9 @@ Two modes, set in sdlc.toml:
   gates only WARN about such edits, and the Claude Code hook logs them.
 - acceptance_lock = true: the VibeOps experiment. Approved acceptance tests are pinned by
   hash. Editing them fails the gate, and the hook blocks the agent.
+
+sdlc.toml also sets `language` (python by default, or typescript). It decides which files in
+an acceptance folder are tests and which runner `gate.py test` uses.
 """
 
 from __future__ import annotations
@@ -46,6 +50,21 @@ RULE_DIRS = (".claude/", ".github/", "scripts/", "docs/templates/", "evals/")
 NEVER_DOCS = ("changes/", "tests/", ".sdlc/")
 EDIT_LOG = ".sdlc/acceptance-edits.jsonl"
 
+# One entry per supported language. To add a language, add an entry here (its test-file
+# patterns, its runner config files) and teach `run_tests` its runner and report format.
+_TS_EXTS = ("ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs")
+LANGUAGES = {
+    "python": {
+        "tests": ("test_*.py", "*_test.py"),
+        "config": ("conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"),
+    },
+    "typescript": {
+        "tests": tuple(f"*.{kind}.{ext}" for ext in _TS_EXTS for kind in ("test", "spec")),
+        "config": ("vitest.config.*", "vite.config.*", "vitest.workspace.*", "package.json"),
+    },
+}
+DEFAULT_LANGUAGE = "python"
+
 
 # --- settings ---------------------------------------------------------------------------
 
@@ -55,6 +74,34 @@ def lock_enabled() -> bool:
         return tomllib.loads(SETTINGS.read_text(encoding="utf-8")).get("acceptance_lock") is True
     except (OSError, tomllib.TOMLDecodeError):
         return False
+
+
+class SettingsError(Exception):
+    """sdlc.toml can't be read, or names a language the gate does not support."""
+
+
+def language() -> str:
+    """The repo's language from sdlc.toml. No file or no key means python."""
+    if not SETTINGS.is_file():
+        return DEFAULT_LANGUAGE
+    try:
+        settings = tomllib.loads(SETTINGS.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        raise SettingsError("sdlc.toml can't be read, so the language is unknown.") from None
+    value = settings.get("language", DEFAULT_LANGUAGE)
+    name = value.strip().lower() if isinstance(value, str) else None
+    if name not in LANGUAGES:
+        raise SettingsError(
+            f"sdlc.toml: language '{value}' is not supported. Supported: {', '.join(LANGUAGES)}."
+        )
+    return name
+
+
+def language_or_none() -> str | None:
+    try:
+        return language()
+    except SettingsError:
+        return None
 
 
 def mode_name() -> str:
@@ -162,10 +209,16 @@ def all_changes() -> list[Path]:
 # --- commands ---------------------------------------------------------------------------
 
 def cmd_check() -> int:
+    print(f"Mode: {mode_name()}")
+    try:
+        lang = language()
+    except SettingsError as e:
+        print(f"\nGate failed:\n  ✗ {e}")
+        return 1
+    print(f"Language: {lang}")
     changes = all_changes()
     warnings: list[str] = []
     problems = [p for c in changes for p in check_change(c, warnings)]
-    print(f"Mode: {mode_name()}")
     for c in changes:
         print(f"  {c.name}: {spec_status(c) or 'no status'}")
     for w in warnings:
@@ -180,6 +233,11 @@ def cmd_check() -> int:
 
 def cmd_test() -> int:
     """Run acceptance tests for approved or done changes. Drafts are expected to fail."""
+    try:
+        language()
+    except SettingsError as e:
+        print(e)
+        return 1
     paths = [
         str(ACCEPTANCE / c.name)
         for c in all_changes()
@@ -233,6 +291,11 @@ def edit_log_changes(base: str) -> tuple[list[str], int]:
 
 def cmd_pr_check(base: str) -> int:
     """Docs-only PRs pass. Any other PR needs an approved change folder."""
+    try:
+        language()
+    except SettingsError as e:
+        print(f"Mode: {mode_name()}\nPR check failed:\n  ✗ {e}")
+        return 1
     files = changed_files(base)
     if files is None:
         return 2
@@ -347,9 +410,18 @@ def cmd_new(slug: str) -> int:
     return 0
 
 
+def cmd_language() -> int:
+    try:
+        print(language())
+    except SettingsError as e:
+        print(e)
+        return 1
+    return 0
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) == 1 and argv[0] in ("check", "test"):
-        return cmd_check() if argv[0] == "check" else cmd_test()
+    if len(argv) == 1 and argv[0] in ("check", "test", "language"):
+        return {"check": cmd_check, "test": cmd_test, "language": cmd_language}[argv[0]]()
     if len(argv) == 2 and argv[0] in ("lock", "new", "pr-check"):
         return {"lock": cmd_lock, "new": cmd_new, "pr-check": cmd_pr_check}[argv[0]](argv[1])
     print(__doc__)

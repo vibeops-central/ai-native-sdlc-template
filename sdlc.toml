@@ -6,3 +6,8 @@
 # true: the VibeOps experiment. Approved acceptance tests are pinned by hash with
 #   `gate.py lock`; editing them fails CI and the hook blocks the agent.
 acceptance_lock = false
+
+# The repo's language: "python" (the default if this line is missing) or "typescript".
+# It decides which files in tests/acceptance/<change>/ are tests and which runner
+# `gate.py test` uses (pytest, or Vitest through npx). See "Languages" in docs/sdlc.md.
+language = "python"
