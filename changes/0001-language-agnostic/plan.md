@@ -57,7 +57,7 @@ Each step ends with `python scripts/gate.py check` and the acceptance tests it t
   folder argument as a substring filter, so it also ran the example's own copy under
   `docs/examples/greet-ts/tests/acceptance/0001-greet/`, which failed. The gate now adds
   `--dir=tests/acceptance` to the spec's command. Acceptance tests are unchanged and pass.
-  This is an open question for Natu (below), in its own commit so it is easy to drop.
+  Natu approved adding it to the spec (Decision 4).
 - The example also ships `package-lock.json`, because `npm ci` needs one, and `.gitignore`
   now ignores `node_modules/`. Neither was in the file list.
 - `npx --no-install` works with npm 10.9.9 (Vitest 5.1.2, Node 22.23.5). Both report formats
@@ -69,13 +69,9 @@ Each step ends with `python scripts/gate.py check` and the acceptance tests it t
   pass on a copy with this change folder removed, as planned for merge.
 
 ## Open questions
-1. **Spec amendment:** may the spec's TypeScript command in section 3 read
-   `npx --no-install vitest run --reporter=json --outputFile=<temp file> --dir=tests/acceptance <folders>`?
-2. **`pr-check` fails on this PR** with `0000-repo-init: spec is draft; a human must approve
-   it`, because section 8 of the spec adds a step to `changes/0000-repo-init/plan.md`, and
-   the template ships 0000 as a draft on purpose. PR #5, which added 0000, failed the same
-   check and was merged anyway. Keep the step (and merge past this check, as with #5), or
-   drop it from this change (a spec change)?
+None left. Natu answered both on 2026-12-13: add `--dir=tests/acceptance` to the spec's
+Vitest command (spec Decision 4), and keep the 0000 plan step, merging past the `pr-check`
+failure as with PR #5.
 
 ## Files touched
 - `scripts/gate.py` (steps 1–4)

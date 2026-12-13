@@ -40,9 +40,11 @@ repo's language is typescript.`
 As today, only approved (or done) changes with acceptance tests are run, and drafts are not.
 
 - **python:** `python -m pytest -q -o junit_family=xunit1 --junitxml=<temp file> <folders>`
-- **typescript:** `npx --no-install vitest run --reporter=json --outputFile=<temp file> <folders>`
+- **typescript:** `npx --no-install vitest run --reporter=json --outputFile=<temp file> --dir=tests/acceptance <folders>`
   (Vitest is the only TypeScript runner in this change. `--no-install` means the gate never
-  downloads anything; the project installs its own dependencies first, with `npm ci`.)
+  downloads anything; the project installs its own dependencies first, with `npm ci`.
+  `--dir=tests/acceptance` keeps Vitest inside the acceptance folders: it treats folder
+  arguments only as substring filters, so without it the example's copy under `docs/` ran too.)
 
 The exit code is not enough, because a config file outside the acceptance folder can stop
 tests from running without touching them (a Vitest `exclude`, `passWithNoTests`,
@@ -156,6 +158,10 @@ Natu answered these on 2026-12-13, on a call.
 2. **Runner config changes only warn**, in both lock modes (section 4).
 3. **The TypeScript example is checked once by hand** before merge, not in the template's
    CI. The output goes in the PR.
+4. **Vitest runs with `--dir=tests/acceptance`** (section 3). Found in the hand check;
+   Natu approved adding it to the spec on 2026-12-13, and keeping the step in
+   `changes/0000-repo-init/plan.md` (section 8), though `pr-check` fails on this PR because
+   0000 ships as a draft.
 
 ## Open questions
 1. **Template tests.** `tests/sdlc/test_template.py` fails on this branch while this change
