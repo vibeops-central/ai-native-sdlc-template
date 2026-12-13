@@ -1,0 +1,12 @@
+{
+  "name": "greet-ts-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "python scripts/gate.py test"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.0",
+    "vitest": "^5.1.0"
+  }
+}
