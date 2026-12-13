@@ -1,4 +1,6 @@
-"""Acceptance tests for change 0001-language-agnostic: Python and TypeScript.
+"""Tests for language support (Python and TypeScript), from change 0001-language-agnostic.
+
+They were that change's acceptance tests; they moved here when its folder was removed.
 
 Each test runs the gate in a throwaway copy of the repo. TypeScript runs use a stand-in
 `npx` on PATH that writes a Vitest-shaped JSON report, so no Node or network is needed.
@@ -15,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[2]
 SUPPORTED = ("python", "typescript")
 
 GIT_ENV = {
