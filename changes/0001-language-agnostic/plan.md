@@ -50,11 +50,34 @@ Each step ends with `python scripts/gate.py check` and the acceptance tests it t
    `python -m pytest`, and paste the output in the PR. Expected: all pass except the two
    `test_template.py` cases while this change folder exists (see the intent).
 
+## How the build went (13 Dec 2026)
+- Steps 2 and 3 landed in one commit; a follow-up commit adds a message when the runner exits
+  non-zero although every reported test passed.
+- **Vitest needs `--dir=tests/acceptance`.** In the hand check (step 8), Vitest treated the
+  folder argument as a substring filter, so it also ran the example's own copy under
+  `docs/examples/greet-ts/tests/acceptance/0001-greet/`, which failed. The gate now adds
+  `--dir=tests/acceptance` to the spec's command. Acceptance tests are unchanged and pass.
+  This is an open question for Natu (below), in its own commit so it is easy to drop.
+- The example also ships `package-lock.json`, because `npm ci` needs one, and `.gitignore`
+  now ignores `node_modules/`. Neither was in the file list.
+- `npx --no-install` works with npm 10.9.9 (Vitest 5.1.2, Node 22.23.5). Both report formats
+  matched the plan: pytest's xunit1 report carries `file`, and Vitest names files by
+  absolute path.
+- `tests/sdlc/test_template.py` has three failing cases on this branch, not two:
+  `test_setup_done_passes` also fails, because the approved 0001 tests are copied into its
+  throwaway repo without `pyproject.toml`. It was already failing before the build. All 69
+  pass on a copy with this change folder removed, as planned for merge.
+
+## Open questions
+1. **Spec amendment:** may the spec's TypeScript command in section 3 read
+   `npx --no-install vitest run --reporter=json --outputFile=<temp file> --dir=tests/acceptance <folders>`?
+
 ## Files touched
 - `scripts/gate.py` (steps 1–4)
 - `sdlc.toml` (step 1)
 - `.github/workflows/sdlc-gates.yml` (step 5)
-- `docs/examples/greet-ts/` (new, step 6)
+- `docs/examples/greet-ts/` (new, step 6, including `package-lock.json`)
+- `.gitignore` (`node_modules/`, step 6)
 - `docs/sdlc.md`, `AGENTS.md`, `REVIEW.md`, `changes/0000-repo-init/plan.md` (step 7)
 - `changes/0001-language-agnostic/plan.md` (kept true as the work goes)
 
