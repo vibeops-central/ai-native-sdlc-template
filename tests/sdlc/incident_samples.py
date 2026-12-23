@@ -679,6 +679,123 @@ SECOND_SET = [
 ]
 
 
+# --- ten more, written after the first twenty and before the rules changed again. Six have a
+# harmless edit in or near the failing line. In four the nearest edit really is the cause. ---
+
+def log_line_added(s):
+    routine(s, "weekly", "cart", "note")
+    sha = s.change("one-rate-table", "Drop the euro until the bank deal is signed", lambda: s.swap(
+        "src/shop/rates.py", '    "EUR": 20.0,\n', ""), timedelta(hours=30))
+    s.change("log-rates", "Log each rate lookup", lambda: s.swap(
+        "src/shop/rates.py", "def get_rate(code):\n", "def get_rate(code):\n    print('rate lookup')\n"), timedelta(hours=2))
+    order = {"id": 12, "amount": 40.0, "currency": "EUR"}
+    trace = s.run(f"from shop.invoice import invoice_total\ninvoice_total({order!r})")
+    return sha, "euro.log", log(trace, f"{at(-1)} INFO  web payload={json.dumps(order)}")
+
+
+def words_on_the_line(s):
+    routine(s, "weekly", "cart", "pound")
+    sha = s.change("short-rows", "Send order rows without the reference", lambda: s.swap(
+        "src/shop/orders.py", '        "ref": format_ref(order["id"]),\n', '        "id": order["id"],\n'), timedelta(hours=40))
+    s.change("say-zar", "Say ZAR on invoices", lambda: s.swap(
+        "src/shop/invoice.py", ": R{total:.2f}", ": ZAR {total:.2f}"), timedelta(hours=3))
+    order = {"id": 13, "amount": 41.0}
+    trace = s.run(f"from shop.invoice import make_invoice\nmake_invoice({order!r})")
+    return sha, "label.log", log(trace, f"{at(-1)} INFO  web payload={json.dumps(order)}")
+
+
+def renamed_variable(s):
+    routine(s, "weekly", "cart", "note", "pound")
+    s.change("cleaned", "Clearer name for the cleaned text", lambda: s.write(
+        "src/shop/reports.py", s.read("src/shop/reports.py").replace("clean ", "cleaned ").replace("clean.", "cleaned.")
+        .replace("(clean)", "(cleaned)")), timedelta(hours=4))
+    trace = s.run("from shop.reports import daily_report\ndaily_report([{'amount': 12}])")
+    return None, "number.log", log(trace)
+
+
+def wrong_column(s):
+    routine(s, "weekly", "cart", "note", "pound")
+    s.change("newest", "Show the newest order", lambda: s.write(
+        "src/shop/newest.py", "def newest_amount(rows):\n    rows = sorted(rows)\n    return rows[-1][1]\n"), timedelta(days=60))
+    sha = s.change("newest-note", "Show the note of the newest order", lambda: s.swap(
+        "src/shop/newest.py", "rows[-1][1]", "rows[-1][2]"), timedelta(hours=5))
+    trace = s.run("from shop.newest import newest_amount\nnewest_amount([(1, 10.0), (2, 12.0)])")
+    return sha, "newest.log", log(trace)
+
+
+def text_before_the_sum(s):
+    routine(s, "weekly", "cart", "note", "pound")
+    sha = s.change("comma-amounts", "Show amounts with a comma", lambda: s.swap(
+        "src/shop/invoice.py", "def in_rand(amount, code):\n", 'def in_rand(amount, code):\n    amount = f"{amount:,.2f}"\n'), timedelta(hours=20))
+    order = {"id": 14, "amount": 1200.0, "currency": "USD"}
+    trace = s.run(f"from shop.invoice import invoice_total\ninvoice_total({order!r})")
+    return sha, "comma.log", log(trace)
+
+
+def unknown_currency(s):
+    routine(s, "weekly", "cart", "note")
+    s.change("strict-rates", "Room for a strict mode later", lambda: s.swap(
+        "src/shop/rates.py", "def get_rate(code):\n", "def get_rate(code, strict=True):\n    mode = 'strict' if strict else 'loose'\n"), timedelta(hours=6))
+    trace = s.run("from shop.invoice import invoice_total\ninvoice_total({'id': 15, 'amount': 5.0, 'currency': 'NOK'})")
+    return None, "nok.log", log(trace)
+
+
+def guard_removed(s):
+    s.change("average", "Average order", lambda: s.write(
+        "src/shop/average.py", "def average(rows):\n    if not rows:\n        return 0.0\n    total = sum(rows)\n    return total / len(rows)\n"),
+        timedelta(days=60))
+    routine(s, "weekly", "cart", "note", "pound")
+    sha = s.change("less-code", "Remove a check nobody needs", lambda: s.swap(
+        "src/shop/average.py", "    if not rows:\n        return 0.0\n", ""), timedelta(hours=12))
+    trace = s.run("from shop.average import average\naverage([])")
+    return sha, "average.log", log(trace)
+
+
+def cart_words(s):
+    routine(s, "weekly", "note", "pound")
+    sha = s.change("cost-field", "Read the cost, not the price", lambda: s.swap(
+        "web/cart.js", "  const amount = item.price;", "  const amount = item.cost;"), timedelta(hours=45))
+    s.change("cart-zar", "Say ZAR in the cart", lambda: s.swap(
+        "web/cart.js", 'return "R" + amount', 'return "ZAR " + amount'), timedelta(hours=2))
+    n, m = s.line_of("web/cart.js", "amount.toFixed"), s.line_of("web/cart.js", "items.map(")
+    trace = ["TypeError: Cannot read properties of undefined (reading 'toFixed')",
+             f"    at priceLabel (/srv/app/web/cart.js:{n}:26)", f"    at /srv/app/web/cart.js:{m}:44",
+             "    at Array.map (<anonymous>)", f"    at renderCart (/srv/app/web/cart.js:{m}:16)"]
+    return sha, "cart-label.log", log(trace)
+
+
+def two_results(s):
+    routine(s, "weekly", "cart", "note", "pound")
+    sha = s.change("keep-raw", "Keep the raw order beside the row", lambda: s.swap(
+        "src/shop/orders.py", "    return order_row(data)", "    return order_row(data), data"), timedelta(hours=28))
+    order = {"id": 16, "amount": 9.0}
+    trace = s.run(f"from shop.invoice import make_invoice\nmake_invoice({order!r})")
+    return sha, "pair.log", log(trace)
+
+
+def provider_sends_a_page(s):
+    routine(s, "weekly", "cart", "note", "pound")
+    s.change("sorted-body", "Send the order with sorted keys", lambda: s.swap(
+        "src/shop/payments.py", "json.dumps(order).encode()", "json.dumps(order, sort_keys=True).encode()"), timedelta(hours=7))
+    trace = s.run("import io, urllib.request\nurllib.request.urlopen = lambda *a, **k: io.StringIO('<html>Sorry</html>')\n"
+                  "from shop.payments import charge\ncharge({'id': 5, 'amount': 20.0})")
+    return None, "sorry.log", log(trace)
+
+
+THIRD_SET = [
+    Case("log-line", "A log line was added above the failing line", log_line_added, ("harmless",)),
+    Case("words-on-line", "Only the words on the failing line were changed", words_on_the_line, ("harmless",)),
+    Case("renamed-variable", "A variable on the failing line was renamed, and new data met an old bug", renamed_variable, ("harmless", "outside")),
+    Case("wrong-column", "One number on the failing line was changed, and that broke it", wrong_column),
+    Case("text-before-sum", "A new line above turned a number into text", text_before_the_sum),
+    Case("unknown-currency", "An unused option was added, and a customer sent a currency we never had", unknown_currency, ("harmless", "outside")),
+    Case("guard-removed", "A check was taken out above the failing line", guard_removed),
+    Case("cart-words", "Words were changed on a failing line in JavaScript", cart_words, ("harmless",)),
+    Case("two-results", "A function began to return two things", two_results),
+    Case("provider-page", "The provider sent a web page, just after we sorted our keys", provider_sends_a_page, ("harmless", "outside")),
+]
+
+
 # --- scoring ----------------------------------------------------------------------------
 
 def tool(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -803,6 +920,7 @@ def demo(root: Path) -> int:
 SETS = {
     "First set, used while building": FIRST_SET,
     "Second set, written after the rules were frozen": SECOND_SET,
+    "Third set, harmless edits near the failure": THIRD_SET,
 }
 
 if __name__ == "__main__":
