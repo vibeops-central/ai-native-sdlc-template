@@ -48,6 +48,7 @@ RECORD = "incident.json"
 EVIDENCE = "evidence.md"
 MAX_BYTES = 5_000_000
 MAX_LINE = 2_000
+SPARE = 400  # read a little further than MAX_LINE, so that a secret at the cut is still whole
 MAX_COMMITS = 400
 UNSURE = "can't tell"
 
@@ -100,7 +101,8 @@ class Masker:
     URL_LOGIN = re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}:(?:\\?/){2})[^\s/@:]{0,200}:[^\s/]{1,200}@", re.I)
     # key=value, key: value, "key": "value" and "key": 123, with any prefix on the key (db_password).
     KEYED = (r"""((?<![A-Za-z0-9])(?:[A-Za-z0-9]{{1,30}}[_-]){{0,4}}(?:{keys})(\\*["']?)\s{{0,12}}(?:=>|[=:])\s{{0,12}})""")
-    VALUE = r"""("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\\+["'](?:(?!\\+["']).)*\\+["']|[^\s,;&"'})\]]+)"""
+    # A quoted value may also run to the end of the line, because logs get cut short.
+    VALUE = r"""("(?:[^"\\]|\\.)*(?:"|\\?$)|'(?:[^'\\]|\\.)*(?:'|\\?$)|\\+["'](?:(?!\\+["']).)*(?:\\+["']|$)|[^\s,;&"'})\]]+)"""
     CAMEL = r"""((?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]{{0,40}}?(?:{keys})(\\*["']?)\s{{0,12}}(?:=>|[=:])\s{{0,12}})"""
     # Headers and flags whose secret is not the one word after the key.
     COOKIE = re.compile(r"""(\b(?:set-)?cookie\\*["']?\s{0,12}(?:=>|[:=,])\s{0,12}\\*["']?)"""
@@ -210,8 +212,10 @@ def read_incident(path: Path) -> tuple[list[str], Masker]:
     # JSON can spell any letter as \u0061, which would walk past the masking.
     text = re.sub(r"(?<!\\)\\u00([2-7][0-9a-fA-F])",
                   lambda m: c if (c := chr(int(m[1], 16))) not in '"\\\x7f' else m[0], text)
-    lines = [HIDDEN.sub("", ANSI.sub("", l)).replace("\t", "    ")[:MAX_LINE] for l in BREAKS.split(text)]
-    return masker.lines(lines), masker
+    lines = [HIDDEN.sub("", ANSI.sub("", l)).replace("\t", "    ")[:MAX_LINE + SPARE] for l in BREAKS.split(text)]
+    # Cut after masking, and drop the last part of a long line: half a secret has no known shape.
+    long = [len(l) == MAX_LINE + SPARE for l in lines]
+    return [l[:max(len(l) - SPARE, 0) if cut else None][:MAX_LINE] for l, cut in zip(masker.lines(lines), long)], masker
 
 
 def code(text: object, limit: int = 160) -> str:

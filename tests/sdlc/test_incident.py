@@ -125,6 +125,19 @@ def test_escaped_secrets_in_json_are_masked(shop):
     assert "example.com" not in written and "hunter2" not in written
 
 
+@pytest.mark.parametrize("text, secret", [
+    ('{"password": "hunter2 abc', "hunter2"), ("password='hunter2", "hunter2"), (r'"b": "{\"password\": \"hunter2 a', "hunter2"),
+    ("x" * 1970 + ' "password": "hunter2hunter2hunter2hunter2"}', "hunter2"),
+    ("x " * 990 + "token ghp_" + "a1B2" * 9, "ghp_a1B2"), ("x " * 990 + "naledi.example.person@example.com", "naledi"),
+    ("x " * 1180 + "a@b.example " * 3 + "ghp_" + "a1B2" * 90, "ghp_a1B2"),
+])
+def test_a_line_cut_short_does_not_show_half_a_secret(tmp_path, text, secret):
+    path = tmp_path / "cut.log"
+    path.write_text(text + "\nnext\n")
+    lines, _ = incident.read_incident(path)
+    assert secret not in "\n".join(lines) and lines[1] == "next" and len(lines[0]) <= incident.MAX_LINE
+
+
 def test_private_key_is_masked_line_by_line():
     lines = ["a", "-----BEGIN RSA PRIVATE KEY-----", "MIIabc", "-----END RSA PRIVATE KEY-----", "b"]
     assert incident.Masker().lines(lines) == ["a", *["[masked private key]"] * 3, "b"]
