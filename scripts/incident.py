@@ -79,12 +79,39 @@ def luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
+def jumps(text: str) -> float:
+    """How often the kind of letter changes: small, capital, digit. Random text does it at more
+    than half of its letters, and names such as PaymentServiceFactory at about a quarter."""
+    kinds = [0 if c.islower() else 1 if c.isupper() else 2 if c.isdigit() else 3 for c in text]
+    return sum(a != b for a, b in zip(kinds, kinds[1:])) / max(len(text) - 1, 1)
+
+
+def drawn(text: str) -> bool:
+    """Does this look drawn at random? Long hex counts, though a commit or a trace id does as well,
+    so only ask next to a word such as key."""
+    core = text.strip("=")
+    if re.fullmatch(r"[0-9a-f]{20,}|[0-9A-F]{20,}", core):
+        return True
+    return len(core) >= 12 and any(c.isdigit() for c in core) and jumps(core) >= 0.4
+
+
+# Letters with digits that are no secret: a time, a size, a version, a path, a file, a reference.
+PLAIN = re.compile(r"\d+(?:\.\d+)?(?:ms|s|m|h|d|kb|mb|gb|st|nd|rd|th|x|k)+|(?:\d+[a-z]+){2,3}|v?\d+(?:\.\d+)+\S*|\d{4}-\d\d-\d\d\S*|"
+                   r"(?-i:[A-Z]{2,6}-\d+|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)|[\w.-]+=\S*|[a-z][a-z0-9.]*/\S*|/\S*|\S*://\S*|\S*\.[a-z]{1,5}|\S+\(\)?|"
+                   r"[0-9a-f]{8}-[0-9a-f]{4}-\S*|\S*\[masked\S*|(?:utf|sha|md|http|oauth|base|ipv|p)-?\d+", re.I)
+
+
+def made_up(text: str) -> bool:
+    """Next to the word password or token: letters and digits together, as in Winter-Lamp42."""
+    return len(text) >= 6 and any(c.isdigit() for c in text) and any(c.isalpha() for c in text) and not PLAIN.fullmatch(text)
+
+
 class Masker:
     """Replaces secrets and personal details. The same value always gets the same number."""
 
-    SECRET_KEYS = (r"(?:[a-z0-9]{1,20})?pass(?:words?|wd|phrase)|pass|pwd|secrets?|tokens?|api[_-]?key|access[_-]?key|auth|"
-                   r"(?:secret|signing|encryption|master|account|shared)[_-]?key(?:[_-]?base)?|"
-                   r"authorization|credentials?|private[_-]?key|session(?:[_-]?id)?|cookie|signature|otp|pin|cvv")
+    SECRET_KEYS = (r"(?:[a-z0-9]{1,20})?pass(?:words?|wd|phrase|code)|pass|pwd|pw|secrets?|tokens?|api[_-]?keys?|access[_-]?keys?|auth|"
+                   r"(?:secret|signing|encryption|master|account|shared|license|hmac)[_-]?keys?(?:[_-]?base)?|"
+                   r"authorization|bearer|credentials?|private[_-]?keys?|session(?:[_-]?id)?|cookie|signature|sig|otp|pin|cvv|senha")
     # The same endings in accessToken, dbPassword and AccountKey, where no _ or - marks the last word.
     SECRET_CAMEL = (r"Pass(?:word|wd|phrase)?|Pwd|Secret|Token|(?:Api|API|Access|Secret|Signing|Encryption|Master|Account|"
                     r"Shared|Private)Key|Auth|Authorization|Credentials?|Session(?:I[dD])?|Cookie|Signature|O(?:tp|TP)|P(?:in|IN)|C(?:vv|VV)")
@@ -96,7 +123,10 @@ class Masker:
     TOKENS = re.compile(
         r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}"
         r"|\bsk-[A-Za-z0-9_-]{16,}|\b[srp]k_(?:live|test)_[A-Za-z0-9]{10,}|\bxox[abeoprs]-[A-Za-z0-9-]{10,}"
-        r"|\bAIza[\w-]{30,}|\bwhsec_[A-Za-z0-9]{10,}|\bnpm_[A-Za-z0-9]{20,}|\bSG\.[\w-]{10,}\.[\w-]{10,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*")
+        r"|\bAIza[\w-]{30,}|\bya29\.[\w-]{20,}|\bGOCSPX-[\w-]{20,}|\bdo[opr]_v1_[0-9a-f]{40,}|\bhf_[A-Za-z0-9]{20,}|\bshp(?:at|ca|pa|ss)_[0-9a-fA-F]{20,}"
+        r"|\bSK[0-9a-f]{32}\b|\bdapi[0-9a-f]{32}\b|\bglsa_\w{20,}|\bpypi-[\w-]{30,}|\bxapp-[\w-]{20,}|\bAGE-SECRET-KEY-1[A-Z0-9]{30,}"
+        r"|\b\d{8,10}:AA[\w-]{30,}|(?<![\w~.-])[\w.~-]{3}\dQ~[\w.~-]{30,}|(?<![\w-])(?=[A-Z-]*\d)[A-Z0-9]{4,8}(?:-[A-Z0-9]{4,8}){3,}(?![\w-])"
+        r"\bwhsec_[A-Za-z0-9]{10,}|\bnpm_[A-Za-z0-9]{20,}|\bSG\.[\w-]{10,}\.[\w-]{10,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*")
     BEARER = re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9+/=._~-]{8,}", re.I)
     URL_LOGIN = re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}:(?:\\?/){2})[^\s/@:]{0,200}:[^\s/]{1,200}@", re.I)
     # key=value, key: value, "key": "value" and "key": 123, with any prefix on the key (db_password).
@@ -119,11 +149,42 @@ class Masker:
     HOME = re.compile(r"((?:/home/|/Users/|\\Users\\))([^/\\\s\"':]+)")
     LONG = re.compile(r"(?<![\w/+.-])(?=[A-Za-z0-9+/_-]*[A-Z])(?=[A-Za-z0-9+/_-]*[a-z])(?=[A-Za-z0-9+/_-]*\d)"
                       r"[A-Za-z0-9+_-]{32,}={0,2}(?![\w/])")
+    # A run of letters with no key beside it, such as a bare cloud key. `drawn` decides.
+    BARE = re.compile(r"(?<![\w+=.%/-])[A-Za-z0-9+/]{32,}={0,2}(?![\w+/=-])|(?<![\w+.%-])[A-Za-z0-9_-]{20,}(?![\w=-])")
+    # Small and capital letters, digits and a mark such as ! or $ in one word: people write passwords like that and little else.
+    MARKED = re.compile(r"""(?<![^\s"'])(?=\S*[a-z])(?=\S*[A-Z])(?=\S*\d)(?=\S*[!#$%^&*~])[\w!#$%^&*~+-]{8,40}(?![^\s"',;])""")
+    PHRASES = re.compile(r"(\b(?:seed|recovery|mnemonic|backup)[ _-](?:phrase|words|codes?)\s*(?::|=|is|are|was|were)\s*)(\S.*)", re.I)
+    SETTING = re.compile(r"((?<![\w])(?:[A-Z0-9]+_)+(?:PASS|PASSWORD|PWD|TOKEN|SECRET|KEY)\s+)(\S{6,})")
+    # The words that announce a secret in a sentence, and what follows them.
+    WORDS = (r"pass(?:words?|wd|phrases?|codes?)|pwd|pw|temp pass|tokens?|secrets?|credentials?|creds|senhas?|mot de passe|contraseña|wagwoord|logins?|"
+             r"(?:api|access|secret|signing|licen[cs]e|private|encryption|storage)[ _-]?keys?(?: id)?")
+    SAID = re.compile(rf"(?<![\w./-])({WORDS})(?![\w./(-])(.{{0,160}})", re.I)
+    IS = re.compile(r"""(\s(?:is|was|to|should be|é|era)\s+|\s*(?:->|=>|[:=|/])\s*)(["']?)([^\s"'|,;]{4,64})(?=\2(?:[\s,;.|]|$))""", re.I)
+    QUOTED = re.compile(rf"""((?<![\w./-])(?:{WORDS})\s(?:is|was|to|should be)\s+(["']))((?:(?!\2).){{3,80}})(?=\2)""", re.I)
+    TRIED = re.compile(rf"\b(?:use|using|with|try|tried)\s+(?:the\s+|a\s+)?(?:{WORDS})\s+([A-Za-z]{{4,}})", re.I)
+    DIGITS = re.compile(r"\b((?:pin|otp|pass ?code|(?:one[ -]?time|verification|security|access|sms|login) code)s?\b)(.{0,40})", re.I)
+    CURL = re.compile(r"(\s-u\s+|\s--user\s+)([^\s:]{1,64}):(\S+)")
+    SHORT = re.compile(r"(\bsshpass\s+-p\s*|\b(?:mysql|mysqldump|mysqladmin|mariadb)\b.{0,80}?\s-p)([^\s-]\S*)")
+    # What people say about a password that isn't the password.
+    TALK = set("required wrong missing expired invalid incorrect empty blank null none unknown weak short long stale reset revoked malformed "
+               "correct valid optional visible hidden stored read sent used unset disabled enabled down slow broken gone absent "
+               "still only also being just never always there here this that they them your user from with what when "
+               "on off in out at over under above below near full live new old".split())
+    PLURAL = re.compile(r"""(?<![A-Za-z0-9])((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:passwords|tokens|secrets|(?:api|access|private|signing)?[_ -]?keys|credentials)"""
+                        r"""\\*["']?\s{0,3}(?:=>|[=:])\s{0,3})(.*)""", re.I)
+    PAIR = re.compile(rf"""((?:name|key|field)\\*["']?\s*[:=]\s*\\*["']?[\w.-]{{0,60}}?(?:{SECRET_KEYS}|key)\\*["']?\s*,\s*\\*["']?value\\*["']?\s*[:=]\s*)"""
+                      + VALUE, re.I)
+    # Lines that say that the next lines hold secrets.
+    LIST_HEAD = re.compile(rf"""(?:^|[\s"'_-])(?:{WORDS}|keys)["']?(?:\s[\w ]{{0,40}})?\s*[:=]\s*[\[({{]?\s*$|^[\s#*|-]*(?:{WORDS})[\s*:|]*$""", re.I)
+    NAME_LINE = re.compile(rf"""^\s*-?\s*["']?(?:name|key|field)["']?\s*[:=]\s*["']?[\w.-]*(?:{SECRET_KEYS}|key)["']?,?\s*$""", re.I)
+    ITEM = re.compile(r"""^(\s*(?:[-*\u2022]\s+|\d+[.)]\s+)?(?:["']?[\w.-]{1,40}["']?\s*[:=]\s+)?["']?)([^\s"',]+)(["']?\s*,?\s*)$""")
     NAMED = re.compile(r"\b((?:opened|reported|raised|created|submitted|logged) by:?\s+|(?:reporter|author|assignee|customer|"
                        r"contact|name)\s*:\s*)((?:@[\w-]+)|(?:[A-Z][\w'-]+(?: [A-Z][\w'-]+){0,3}))", re.I | re.A)
 
     def __init__(self) -> None:
         self.seen: dict[tuple[str, str], int] = {}
+        self.doubts: list[int] = []  # lines where something may have got through
+        self.notes: list[str] = []
         self.secret = re.compile(self.KEYED.format(keys=self.SECRET_KEYS) + self.VALUE, re.I)
         self.person = re.compile(self.KEYED.format(keys=self.PERSON_KEYS) + self.VALUE, re.I)
         self.secret_camel = re.compile(self.CAMEL.format(keys=self.SECRET_CAMEL) + self.VALUE)
@@ -141,6 +202,8 @@ class Masker:
         if m[1][0].isupper() and not m[1].isupper() and not m[2] and ":" in m[1] and kind.startswith("camel"):
             return m[0]
         kind = kind.removeprefix("camel ")
+        if re.search(r"tokens\W*$", m[1], re.I) and re.fullmatch(r"\d{1,7}", value):
+            return m[0]  # a count, as in max_tokens: 4096
         quote = re.match(r"""\\*["']|""", value)[0]
         bare = value.strip("\\\"'")
         if not bare or bare.startswith("[masked") or bare in ("null", "None", "true", "false", "{", "[", "[{"):
@@ -156,15 +219,49 @@ class Masker:
     def named(self, m: re.Match) -> str:
         """'Opened by Jo Example' and '@handle'. Only a capitalised name or a handle counts."""
         name = m[2]
+        if re.fullmatch(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+", name):
+            return m[0]  # a setting and not a person
         return f"{m[1]}{self.tag('name', name)}" if name[0] == "@" or name[0].isupper() else m[0]
+
+    def said(self, m: re.Match) -> str:
+        """'the password is Winter-Lamp42' and 'use token 9f8e...': no key and no equals sign."""
+        rest = self.IS.sub(self.told, m[2], count=1) if not m[2].startswith(("=", ":")) or "[masked" not in m[2] else m[2]
+        rest = re.sub(r"""[^\s"',;|()\[\]{}<>]+""", lambda w: self.tag("secret", w[0]) if made_up(w[0].rstrip(".:")) else w[0], rest)
+        return m[1] + rest
+
+    def talk(self, word: str) -> bool:
+        """Is this about a password, and not one? `password is required`"""
+        return word.isalpha() and (word.lower() in self.TALK or re.search(r"(?:ed|ing|ble|id|ent|ant|ive|tion)$", word.lower()) is not None)
+
+    def told(self, m: re.Match) -> str:
+        word = m[3].rstrip(".!?:")
+        if not word or self.talk(word) or (word.isalpha() and m[1].strip() == "to") or "masked" in word or PLAIN.fullmatch(word) or not m[1].strip(" :=|/->"[:1]) or word.isdigit():
+            return m[0]
+        return f"{m[1]}{m[2]}{self.tag('secret', m[3])}"
+
+    def many(self, m: re.Match) -> str:
+        """tokens = a, b, c and "passwords": ["a", "b"]"""
+        inside = m[2][:1] in "[({"
+        def one(w: re.Match) -> str:
+            v = w[2]
+            if v.isdigit() or "masked" in v or v in ("null", "None", "true", "false") or PLAIN.fullmatch(v):
+                return w[0]
+            return f"{w[1]}{self.tag('secret', v)}" if inside or made_up(v) or drawn(v) else w[0]
+        end = re.search(r"[\])}]", m[2]) if inside else None
+        cut = end.start() if end else len(m[2])
+        return m[1] + re.sub(r"""(^|[\s,;"'\[({])([^\s,;"'\[\](){}]+)""", one, m[2][:cut]) + m[2][cut:]
 
     def line(self, text: str) -> str:
         text = self.URL_LOGIN.sub(lambda m: f"{m[1]}{self.tag('login', m[0])}@", text)
         text = self.BEARER.sub(lambda m: f"{m[1]} {self.tag('secret', m[0])}", text)
         text = self.TOKENS.sub(lambda m: self.tag("secret", m[0]), text)
-        for pattern in (self.COOKIE, self.SCHEME, self.PHRASE):
+        for pattern in (self.COOKIE, self.SCHEME, self.PHRASE, self.PHRASES):
             text = pattern.sub(lambda m: m[0] if m[2].startswith("[masked") else f"{m[1]}{self.tag('secret', m[2])}", text)
         text = self.FLAG.sub(lambda m: self.keyed(m, "secret"), text)
+        text = self.CURL.sub(lambda m: f"{m[1]}{m[2]}:{self.tag('secret', m[3])}", text)
+        text = self.SHORT.sub(lambda m: f"{m[1]}{self.tag('secret', m[2])}", text)
+        text = self.PAIR.sub(lambda m: f"{m[1]}\"{self.tag('secret', m[2])}\"", text)
+        text = self.PLURAL.sub(self.many, text)
         text = self.xml.sub(lambda m: f"{m[1]}{self.tag('secret', m[2])}", text)
         text = self.secret.sub(lambda m: self.keyed(m, "secret"), text)
         text = self.secret_camel.sub(lambda m: self.keyed(m, "camel secret"), text)
@@ -177,17 +274,64 @@ class Masker:
         text = self.IPV4.sub(lambda m: self.tag("address", m[0]), text)
         text = self.IPV6.sub(lambda m: self.tag("address", m[0]), text)
         text = self.HOME.sub(lambda m: f"{m[1]}{self.tag('user', m[2])}", text)
-        return self.LONG.sub(lambda m: self.tag("secret", m[0]), text)
+        text = self.LONG.sub(lambda m: self.tag("secret", m[0]), text)
+        text = self.BARE.sub(lambda m: self.tag("secret", m[0]) if jumps(m[0]) >= 0.4 and re.search("[a-z]", m[0]) and re.search("[A-Z]", m[0])
+                             and re.search(r"\d.*\d", m[0]) else m[0], text)
+        text = re.sub(r"(\b\w{0,30}key\\*[\"']?\s{0,3}[:=]?\s{0,3}\\*[\"']?)([\w+/=-]{16,})",
+                      lambda m: f"{m[1]}{self.tag('secret', m[2])}" if drawn(m[2]) else m[0], text, flags=re.I)
+        text = self.SETTING.sub(lambda m: f"{m[1]}{self.tag('secret', m[2])}" if made_up(m[2]) or drawn(m[2]) else m[0], text)
+        text = self.MARKED.sub(lambda m: self.tag("secret", m[0]), text)
+        text = self.QUOTED.sub(lambda m: m[0] if "masked" in m[3] else f"{m[1]}{self.tag('secret', m[3])}", text)
+        text = self.SAID.sub(self.said, text)
+        return self.DIGITS.sub(lambda m: m[1] + re.sub(r"\b\d{4,8}\b", lambda n: self.tag("secret", n[0]), m[2]), text)
 
     def lines(self, lines: list[str]) -> list[str]:
-        out, in_key = [], False
-        for text in lines:
+        out, in_key, listing, pair, column = [], False, 0, False, None
+        for number, text in enumerate(lines, 1):
             if re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY", text):
                 in_key = True
-            out.append("[masked private key]" if in_key else self.line(text))
+            done = "[masked private key]" if in_key else self.line(text)
             if re.search(r"-----END [A-Z ]*PRIVATE KEY", text):
                 in_key = False
+            item = self.ITEM.match(done)
+            if item and (listing or pair) and "[masked" not in done and not item[2].isdigit() and not PLAIN.fullmatch(item[2]):
+                # Under "tokens:" every item is one. Under a looser heading it has to look like one.
+                if pair and re.search(r"value", item[1], re.I) or made_up(item[2]) or drawn(item[2]):
+                    done = f"{item[1]}{self.tag('secret', item[2])}{item[3]}"
+            if column and done.count(column[1]) == column[2]:
+                cells = done.split(column[1])
+                if (cell := cells[column[0]].strip()) and "[masked" not in cell:
+                    cells[column[0]] = cells[column[0]].replace(cell, self.tag("secret", cell))
+                done = column[1].join(cells)
+            else:
+                column = self.header(text)
+            listing = 20 if self.LIST_HEAD.search(text) else listing - 1 if listing and (item or not text.strip()) else 0
+            pair = self.NAME_LINE.match(text) is not None
+            if self.doubtful(done):
+                self.doubts.append(number)
+            out.append(done)
         return out
+
+    def header(self, text: str) -> tuple[int, str, int] | None:
+        """The place of a password column in a table's first line."""
+        for mark in ("|", ",", ";"):
+            cells = [c.strip(" \"'").lower() for c in text.split(mark)]
+            if len(cells) > 2 and all(re.fullmatch(r"[a-z][a-z0-9_ ]{0,30}|", c) for c in cells):
+                for i, c in enumerate(cells):
+                    if re.fullmatch(self.SECRET_KEYS, c, re.I):
+                        return i, mark, len(cells) - 1
+        return None
+
+    def doubtful(self, text: str) -> bool:
+        """Is something left that a person should look at before this is shared?"""
+        for m in self.SAID.finditer(text):
+            told = self.IS.match(m[2])
+            if told and "masked" not in told[0] and not told[3].isdigit() and not self.talk(told[3].rstrip(".!?:")):
+                return True
+        if any(not self.talk(m[1]) for m in self.TRIED.finditer(text)):
+            return True
+        return any(re.search("[a-z]", w) and re.search("[A-Z]", w) and re.search(r"\d", w) and re.search(r"[!#$%&*@^~_-]", w)
+                   and not PLAIN.fullmatch(w) for w in re.findall(r"""(?<!\S)[^\s"',;()\[\]{}<>:/.=]{8,64}(?!\S)""", text))
 
     def count(self) -> int:
         return len(self.seen)
@@ -948,7 +1092,7 @@ def fingerprint(inc: Incident) -> str:
     return hashlib.sha256("\0".join(basis).encode()).hexdigest()[:12]
 
 
-def entry_for(inc: Incident, cause: dict, masked: int) -> dict:
+def entry_for(inc: Incident, cause: dict, masked: int, doubts: list[int] = []) -> dict:
     ours = [f for f in inc.frames if f.file]
     keep = {inc.error_at, find_payload(inc)[1], *(i for i, _ in inc.who)}
     for f in inc.frames[:12]:
@@ -958,7 +1102,7 @@ def entry_for(inc: Incident, cause: dict, masked: int) -> dict:
         first, last = min(first, inc.error_at or first), max(last, inc.error_at)
         keep |= set(range(first, last + 1)) if last - first <= 30 else set()
     keep |= {i for i, l in enumerate(inc.lines, 1) if LOUD.search(l) and len(keep) < 40}
-    exact = [(i, inc.lines[i - 1]) for i in sorted(keep) if 0 < i <= len(inc.lines) and inc.lines[i - 1].strip()]
+    exact = [(i, inc.lines[i - 1][:MAX_LINE]) for i in sorted(keep) if 0 < i <= len(inc.lines) and inc.lines[i - 1].strip()]
     return {
         "source": Masker().line(HIDDEN.sub("", BREAKS.sub(" ", inc.name)))[:120], "kind": inc.kind,
         "digest": hashlib.sha256("\n".join(inc.lines).encode()).hexdigest()[:16],
@@ -966,7 +1110,7 @@ def entry_for(inc: Incident, cause: dict, masked: int) -> dict:
         "started": f"{inc.started:%Y-%m-%dT%H:%M:%SZ}" if inc.started else None, "started_from": inc.started_from,
         "error": inc.error, "message": inc.message[:300],
         "where": {"file": ours[0].file, "function": ours[0].function, "line": ours[0].line} if ours else None,
-        "who": [t[:200] for _, t in inc.who], "evidence": exact[:40], "masked": masked,
+        "who": [t[:200] for _, t in inc.who], "evidence": exact[:40], "masked": masked, "doubts": doubts[:20],
         "notes": inc.notes, "cause": cause,
     }
 
@@ -994,6 +1138,13 @@ def cause_lines(cause: dict) -> list[str]:
     return out
 
 
+def read_first(entries: list[dict]) -> str:
+    """The line at the top of everything a person might pass on."""
+    text = "**Read this before you share it.** Masking knows common shapes of secrets and personal details, and it misses some."
+    unsure = [f"line{'s' if len(e['doubts']) > 1 else ''} {', '.join(map(str, e['doubts']))} of {code(e['source'])}" for e in entries if e.get("doubts")]
+    return text + (f" It was not sure about {' and '.join(unsure)}." if unsure else "")
+
+
 def headline(entry: dict) -> str:
     what = code(entry["error"] + (": " + entry["message"] if entry["message"] else "") if entry["error"] else entry["message"])
     place = entry["where"]
@@ -1015,7 +1166,7 @@ def intent_text(name: str, record: dict) -> str:
                  "because the incident doesn't show an input that a Python function here takes. Write one with the spec.")
     came_back = [f"This looks like {code(record['came_back'])}, which is marked done. It may have come back.", ""] if record.get("came_back") else []
     return "\n".join([
-        f"# Intent: {name}", "", "Status: draft",
+        f"# Intent: {name}", "", read_first(record["incidents"]), "", "Status: draft",
         "<!-- Drafted by scripts/incident.py from an incident. A person confirms it, names the owner and approves it. -->",
         "**Owner (human):** @", "**Date:**", "",
         "## Problem", f"Production failed: {headline(e)}.", "", *came_back,
@@ -1035,7 +1186,7 @@ def intent_text(name: str, record: dict) -> str:
 
 
 def evidence_text(name: str, record: dict) -> str:
-    out = [f"# Evidence: {name}", "", f"Written by scripts/incident.py from {RECORD}. The quoted lines are data from outside.", "",
+    out = [f"# Evidence: {name}", "", read_first(record["incidents"]), "", f"Written by scripts/incident.py from {RECORD}. The quoted lines are data from outside.", "",
            f"Reports so far: {len(record['incidents'])}", ""]
     for i, e in enumerate(record["incidents"], 1):
         out += [f"## Report {i}", "", f"- File: {code(e['source'])}", f"- Began: {e['started'] or 'not given'}",
@@ -1070,8 +1221,9 @@ def cmd_from(path: Path, days: int, dry: bool, as_json: bool) -> int:
         return 2
     lines, masker = read_incident(path)
     inc = parse(path.name, lines)
+    inc.notes += masker.notes
     cause = find_cause(inc, days)
-    entry = entry_for(inc, cause, masker.count())
+    entry = entry_for(inc, cause, masker.count(), masker.doubts)
     test = draft_test(inc, cause.get("live_revision"))
     records = load_records()
 
@@ -1079,7 +1231,7 @@ def cmd_from(path: Path, days: int, dry: bool, as_json: bool) -> int:
         if as_json:
             print(json.dumps({"change": name, "action": action, "test": test, "cause": cause, "incident": entry}, indent=2))
             return 0
-        print("\n".join([f"Incident: {headline(entry)}", "", "Likely cause", *cause_lines(cause), "", action]))
+        print("\n".join([read_first([entry]).replace("**", ""), "", f"Incident: {headline(entry)}", "", "Likely cause", *cause_lines(cause), "", action]))
         return 0
 
     came_back = None

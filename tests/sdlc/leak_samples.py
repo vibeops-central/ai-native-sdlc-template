@@ -4,7 +4,7 @@
     python tests/sdlc/leak_samples.py --show     the lines behind those numbers
 
 Written before the masking was changed to deal with them. The even half was looked at while
-changing it. The odd half was only counted, once, at the end, so its number is the one to trust.
+changing it. The odd half was only ever counted, so its number is the one to trust.
 No value here ever opened anything: they are drawn from a fixed random seed.
 """
 
@@ -197,31 +197,88 @@ we pass the order to the gateway
 Authorization header is missing""".split("\n")
 
 
-def score() -> dict:
+# Twenty more, written after the rules were finished, scored once and not fixed.
+_LATE: list[tuple[str, list]] = [
+    ("Priya wrote: just type {0} when it asks", [W]),
+    ("root's password got changed to {0} last night", [W]),
+    ("PASSWORD ={0}", [W]),
+    ("login failed for shop using '{0}'", [W]),
+    ("here are the creds\nadmin\n{0}", [W]),
+    ("wifi key: {0}", [W]),
+    ("old_token => {0}, new_token => {1}", [H(40), H(40)]),
+    ("[auth] sending header X-Auth: {0}", [A(28)]),
+    ("jdbc:postgresql://db/shop?user=shop&password={0}", [W]),
+    ('{{"Credentials": {{"SessionToken": "{0}", "SecretAccessKey": "{1}"}}}}', [A(120), _aws]),
+    ("kubectl create secret generic db --from-literal=pw={0}", [W]),
+    ("ENV DB_PASS {0}", [W]),
+    ("the backup codes are {0} {1} {2}", [H(8), H(8), H(8)]),
+    ("Le mot de passe est {0}", [W]),
+    ("dsn=https://{0}@o1.ingest.example.com/2", [H(32)]),
+    ("pwd={0}&next=/home", [W]),
+    ("PIN: {0}, ask for Sam", [lambda: str(_draw.randint(1000, 9999))]),
+    ("export AWS_SECRET_ACCESS_KEY={0}", [_aws]),
+    ("SEED PHRASE: {0}", [lambda: "kettle bus lamp rain otter stone paper mango tiger blue winter lamp"]),
+    ("vault kv put shop/db value={0}", [A(26)]),
+]
+LATE = []
+for _text, _makers in _LATE:
+    _values = [make() for make in _makers]
+    LATE.append((_text.format(*_values), _values))
+LATE_ORDINARY = """\
+the login page takes 14 seconds on Tuesdays
+session 41 closed by peer
+secrets manager returned 200 in 12ms
+password policy v2 is live since 2026-11-01
+key 'orders' is missing from the reply
+token bucket is empty, 429 for 30s
+the api key check runs before the rate limit
+upgrading auth-service from 3.4.1 to 3.5.0
+access key rotation runs on day 90
+E1101 no-member in checkout2.py
+AssertionError: expected Status200 but got Status500
+cache key user:31:cart expired
+GET /password/reset?step=2 302
+the login for branch 12 is slow
+credential provider chain gave up after 3 tries
+job nightly-export-2026-11-20 failed
+pin the version to 2.14.0
+bearer realm="shop", error="invalid_token"
+passwords table has 1204 rows
+token count 8192 is over the limit""".split("\n")
+
+
+def score(leaks=LEAKS, ordinary=ORDINARY) -> dict:
     import incident
-    leaked, masked = [], []
-    for i, (text, values) in enumerate(LEAKS):
-        out = "\n".join(incident.Masker().lines(text.replace("\t", "    ").split("\n")))
-        got = [v for v in values if v in out]
-        if got:
-            leaked.append((i, text, out))
-    for i, text in enumerate(ORDINARY):
-        out = incident.Masker().lines([text])[0]
+    leaked, masked, warned = [], [], 0
+    for i, (text, values) in enumerate(leaks):
+        masker = incident.Masker()
+        out = "\n".join(masker.lines(text.replace("\t", "    ").split("\n")))
+        if any(v in out for v in values):
+            leaked.append((i, text, out, bool(getattr(masker, "doubts", None))))
+    for i, text in enumerate(ordinary):
+        masker = incident.Masker()
+        out = masker.lines([text])[0]
         if out != text:
             masked.append((i, text, out))
-    return {"leaked": leaked, "masked": masked}
+        warned += bool(getattr(masker, "doubts", None))
+    return {"leaked": leaked, "masked": masked, "warned": warned}
 
 
 def main(argv: list[str]) -> int:
     found = score()
-    for name, half in (("even half, looked at while fixing", 0), ("odd half, only counted at the end", 1)):
+    for name, half in (("even half, looked at while fixing", 0), ("odd half, only ever counted", 1)):
         print(f"{name}: {sum(i % 2 == half for i, *_ in found['leaked'])} of {len(LEAKS[half::2])} leak, "
               f"{sum(i % 2 == half for i, *_ in found['masked'])} of {len(ORDINARY[half::2])} ordinary lines masked")
+    print(f"of the {len(found['leaked'])} that leak, {sum(x[3] for x in found['leaked'])} set off the warning, "
+          f"and so did {found['warned']} of the {len(ORDINARY)} ordinary lines")
+    late = score(LATE, LATE_ORDINARY)
+    print(f"written after the rules: {len(late['leaked'])} of {len(LATE)} leak, {len(late['masked'])} of {len(LATE_ORDINARY)} ordinary "
+          f"lines masked. Warned about {sum(x[3] for x in late['leaked'])} of the leaks and {late['warned']} ordinary lines")
     if "--show" in argv:
         # Only the even half, so that the odd one stays unseen.
         for key in ("leaked", "masked"):
             print(f"\n{key}")
-            for i, text, out in found[key]:
+            for i, text, out, *_ in found[key] + (late[key] if "--all" in argv else []):
                 if i % 2 == 0 or "--all" in argv:
                     print(f"{i:>3} {text!r}\n    {out!r}")
     return 0

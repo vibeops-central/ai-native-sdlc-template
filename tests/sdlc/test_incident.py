@@ -143,6 +143,23 @@ def test_private_key_is_masked_line_by_line():
     assert incident.Masker().lines(lines) == ["a", *["[masked private key]"] * 3, "b"]
 
 
+def test_fresh_samples_leak_no_more_than_the_docs_say():
+    import leak_samples
+    found = leak_samples.score()
+    assert len(found["leaked"]) <= 1 and not found["masked"] and found["warned"] <= 1
+    late = leak_samples.score(leak_samples.LATE, leak_samples.LATE_ORDINARY)
+    assert len(late["leaked"]) <= 2 and not late["masked"]
+
+
+def test_the_draft_says_to_read_it_first_and_where_masking_was_unsure(shop):
+    result = send(shop, shop.text + "\ntry the password letmein please\n")
+    line = shop.text.count("\n") + 2
+    for file in ("intent.md", "evidence.md"):
+        third = (folder(shop, result) / file).read_text().split("\n")[2]
+        assert third.startswith("**Read this before you share it.**") and f"not sure about line {line} of" in third
+    assert "not sure" not in incident.read_first([{"source": "x.log", "doubts": []}])
+
+
 # --- reading ----------------------------------------------------------------------------
 
 def parse(text, name="x.log"):
