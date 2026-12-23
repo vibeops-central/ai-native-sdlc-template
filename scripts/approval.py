@@ -486,6 +486,11 @@ class View:
         names = set()
         for path in self.changed:
             looks_like = skeleton(path)
+            # git lists a link or a submodule as one path, so its content would never be looked at.
+            if (path in self.head and self.head[path][0] in ("120000", "160000")
+                    and (looks_like in ("changes", "tests", "tests/acceptance")
+                         or re.fullmatch(r"(changes|tests/acceptance)/[^/]+", looks_like))):
+                raise Problem("tampered", f"{visible(path)} is a link or a submodule where a plain folder belongs")
             for prefix in (CHANGES, TESTS):
                 if looks_like.startswith(prefix) and "/" in looks_like[len(prefix):]:
                     name = path[len(prefix):].split("/")[0]

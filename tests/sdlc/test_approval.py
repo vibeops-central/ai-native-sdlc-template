@@ -173,6 +173,24 @@ def test_a_link_in_place_of_a_rule_folder_is_refused(lab):
     assert not lab.verify()["ok"]
 
 
+@pytest.mark.parametrize("path", ["changes", "Changes/0002-extra", "tests/acceptance"])
+def test_a_link_in_place_of_a_change_folder_is_refused(lab, path):
+    lab.git("reset", "-q", "--hard", "main")
+    lab.write("notes/0002-extra/spec.md", "Status: approved\n")
+    link = lab.folder / path
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(lab.folder / "notes")
+    lab.commit()
+    assert only(lab.verify())["kind"] == "tampered"
+
+
+def test_a_link_inside_a_change_folder_that_nobody_signs_is_fine(lab):
+    lab.sign()
+    (lab.folder / f"changes/{CHANGE}/diagram.svg").symlink_to("../../docs/diagram.svg")
+    lab.commit()
+    assert lab.verify()["ok"]
+
+
 # --- who may approve, read from main ----------------------------------------------------------
 
 def set_signers(lab, text):

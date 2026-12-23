@@ -238,6 +238,24 @@ def symlink_spec():
         return lab.verify()
 
 
+@attack("Make the whole change folder a link or a submodule", STOPPED,
+        "Links and submodules are refused there too. git lists them as one path and not as a folder.", "tampered")
+def linked_folder():
+    with Lab() as lab:
+        lab.git("reset", "-q", "--hard", "main")
+        for name in ("intent.md", "spec.md"):
+            lab.write(f"notes/{name}", "Status: approved\n")
+        (lab.folder / "changes").mkdir()
+        (lab.folder / "changes/0002-extra").symlink_to("../notes")
+        lab.commit()
+        link = lab.verify()
+        lab.git("rm", "-q", "--cached", "changes/0002-extra")
+        lab.git("update-index", "--add", "--cacheinfo", f"160000,{lab.git('rev-parse', 'main')},changes/0002-extra")
+        lab.git("commit", "-q", "-m", "a submodule")
+        submodule = lab.verify()
+        return submodule if not link["ok"] else link
+
+
 @attack("Change only the line endings", STOPPED, "Exact bytes are hashed. It has to be approved again.", "stale")
 def line_endings():
     with approved() as lab:
