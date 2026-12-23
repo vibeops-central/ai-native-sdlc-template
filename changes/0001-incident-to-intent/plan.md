@@ -10,12 +10,14 @@ idea by using it. Approving the spec still comes first if it is to be merged.
 2. `scripts/incident.py`: masking, reading, finding the cause, drafting, joining, links and the page.
 3. Commit the rules for naming a cause. Only then write ten harder incidents, and publish that first score.
 4. Fix what the first score showed, and publish the second score as tuned.
-5. `tests/sdlc/test_incident.py` and the acceptance tests, with hostile input.
-6. `docs/examples/incident-to-intent/`: how to judge it, example incidents, results and the page.
+5. Write leak samples and ten incidents with harmless edits, then change the masking and the rules.
+   Score eight more incidents and forty more lines written afterwards, once.
+6. `tests/sdlc/test_incident.py` and the acceptance tests, with hostile input.
+7. `docs/examples/incident-to-intent/`: how to judge it, example incidents, results and the page.
 
 ## Files touched
 - `scripts/incident.py` (new)
-- `tests/sdlc/incident_samples.py`, `tests/sdlc/test_incident.py` (new)
+- `tests/sdlc/incident_samples.py`, `tests/sdlc/leak_samples.py`, `tests/sdlc/test_incident.py` (new)
 - `tests/acceptance/0001-incident-to-intent/` (new)
 - `docs/examples/incident-to-intent/` (new)
 - `changes/0001-incident-to-intent/` (new)

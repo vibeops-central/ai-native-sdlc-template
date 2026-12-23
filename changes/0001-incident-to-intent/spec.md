@@ -13,7 +13,9 @@ Risk: higher
    A commit's date is the day it reached the main branch, not the day it was written.
 4. It gives points for reasons: the commit changed the failing line, a line that runs before it,
    a function whose result it uses, or a name in the error. Timing and touching the same file
-   add a little, and are never enough alone. Commits that only changed layout are skipped.
+   add a little, and are never enough alone. Commits that only changed layout are skipped. So are
+   edits to the failing line that left alone the part that failed, and edits above it that set
+   nothing it uses.
 5. It names a commit only with a direct reason, enough points and a clear lead. Otherwise it
    says "can't tell" and lists leads.
 6. It makes a change folder through `gate.py new`, with `intent.md` at draft, `incident.json`
@@ -37,6 +39,7 @@ Risk: higher
 - The incident comes back after its change is `done`: a new change starts, and says so.
 - The incident holds `Status: approved`, an owner line, a code fence, a path or a command: it is
   quoted behind a line number, and folder names come from the repo's own function names or a hash.
+- The file is JSON on one very long line: it is laid out with one field to a line, and says so.
 - The clone is shallow: it says that older history is missing.
 
 ## Acceptance tests
@@ -61,6 +64,7 @@ Each one maps to a test in `tests/acceptance/0001-incident-to-intent/`.
 - **Confidence.** The words come from fixed points, not from measured rates. Should "high" be
   hidden until there is a record of real incidents?
 - **Masking.** It knows common shapes. A name in the middle of a sentence gets through. Should a
-  person confirm the masked text before the first write?
+  person confirm the masked text before the first write? Today the draft starts with a line that
+  tells them to read it before they share it, and names the lines that masking was not sure about.
 - **Joining by cause.** Two different errors with the same likely cause join one draft. If the
   cause is a wrong guess, unrelated incidents end up together.

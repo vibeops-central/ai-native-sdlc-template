@@ -27,7 +27,7 @@ python scripts/incident.py from incidents/invoice.log
    and open the page. A ready copy is [`loop.html`](loop.html).
 
 Then read the wrong answers in [`results.md`](results.md). To score it again, run
-`python tests/sdlc/incident_samples.py score` from this repo. That takes one to three minutes.
+`python tests/sdlc/incident_samples.py score` from this repo. That takes two to four minutes.
 
 ## How often it is right
 
@@ -35,12 +35,28 @@ Then read the wrong answers in [`results.md`](results.md). To score it again, ru
 |---|---|---|---|
 | 12 used while building it | 12 | 0 | 0 |
 | 10 harder ones, first run, rules frozen before they were written | 3 | 2 | 5 |
-| The same 10 after three fixes | 5 | 1 | 4 |
+| The same 10, today's rules | 6 | 0 | 4 |
+| 10 with harmless edits near the failure, rules as they were | 3 | 5 | 2 |
+| The same 10, first run of the new rules | 5 | 4 | 1 |
+| The same 10, after fixing those four, today's rules | 9 | 0 | 1 |
+| 8 more, written after today's rules and scored once | 4 | 1 | 3 |
 
-Trust the middle row. The first and last rows are scores on incidents that the rules were
-adjusted to. On the 10 harder ones, simply naming the last merge got 6 right and 4 wrong. The
-script is wrong less often, but it answers less often too. One person wrote both the incidents
-and the rules, so real incidents will be harder still.
+Trust the last row. The rules were adjusted to the others. On those 8, naming the last merge got
+2 right and 6 wrong. When the script names a commit, it is still sometimes the wrong one. Its one
+wrong answer there said "medium". One author wrote both the incidents and the rules, so real
+incidents will be harder still.
+
+## How much the masking misses
+
+| Made-up lines | Leak before | Leak now | Ordinary lines masked by mistake |
+|---|---|---|---|
+| 60 with secrets and 80 without, written before the masking was changed | 49 | 1 | 5 before, 0 now |
+| 20 and 20 more, written after it, first count | 11 | 8 | 0 before, 1 then |
+| The same 20 and 20, after fixing what they showed | 11 | 2 | 0 now |
+
+Trust the middle row: a shape that nobody thought of gets through more than a third of the time.
+That is why the draft starts by telling you to read it before you share it, and names the lines
+it was not sure about. `python tests/sdlc/leak_samples.py --show --all` prints them.
 
 ## What is real and what is made up
 
@@ -52,18 +68,22 @@ and the rules, so real incidents will be harder still.
 
 ## What doesn't work yet
 
-- It is fooled when another, harmless commit changed the failing line. It named the wrong commit
-  with "medium" confidence, and that is still so.
+- A harmless edit is skipped only when it leaves alone the part that failed, as the `^` marks in a
+  Python 3.11 trace or a JavaScript message show it. Without those, the whole line counts. An edit
+  to a line that feeds the failing one is still blamed when it is harmless, with "medium" confidence.
 - It can't follow a cause into another language, a config value, or a slow page with no error.
 - Only Python gets a regression test, and only for plain functions whose input is in the log. It
   drafted one for 5 of the first 12 incidents and 1 of the 10 harder ones.
 - Traces in Python and JavaScript are tested. Other languages go through a general pattern that
   nobody has tried on real traces.
-- Masking knows common shapes. A name in the middle of a sentence gets through. So does a secret
-  with no key beside it: "password is x", a list of tokens, or a `name:` line followed by a `value:` line.
+- Masking knows common shapes. A name in the middle of a sentence gets through. So does a password
+  with no word such as "password" near it: "just type Winter-Lamp42". Such a line usually sets off
+  the warning at the top of the draft, but not always.
+- A word such as `user_31` right after "token" or "password" is masked although it is no secret.
 - If the incident has no time, or a time with no zone, it names a commit only when that commit wrote
   the failing line or is clearly old enough. Otherwise it says "can't tell" and why.
-- An alert whose JSON is one line of over 2,000 characters is read as plain text, so its fields are lost.
+- JSON on one line of over 2,000 characters is quoted with one field to a line, so its line numbers
+  are not those of the file. A string in it over 8,000 characters loses its middle.
 - Two tests in `tests/sdlc/test_template.py` fail while any change folder besides 0000 is on the
   branch. See the open questions in `changes/0001-incident-to-intent/spec.md`.
 - The page has not been looked at in a browser. None was installed where it was built.
@@ -72,7 +92,7 @@ and the rules, so real incidents will be harder still.
 
 1. Run it on ten real past incidents whose cause is known. That decides whether to keep it.
 2. Use the drafted test to check the cause: run it before and after each suspect commit, and name
-   the commit where it starts to fail. That would have caught the wrong answer above.
+   the commit where it starts to fail. That would settle some of the "can't tell" answers.
 3. Let `gate.py check` print the links, so a reviewer sees that a change once led to an incident.
 
 ## Suggested later (existing files, not changed here)

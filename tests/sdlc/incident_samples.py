@@ -796,6 +796,96 @@ THIRD_SET = [
 ]
 
 
+# --- eight more, written after the rules were changed for the third set, and scored once ---
+
+def default_changed(s):
+    routine(s, "weekly", "cart", "note")
+    sha = s.change("no-default", "Leave the currency empty when it isn't given", lambda: s.swap(
+        "src/shop/orders.py", 'order.get("currency", "ZAR")', 'order.get("currency")'), timedelta(hours=36))
+    s.change("tax-note", "Name the tax rate", lambda: s.swap(
+        "src/shop/invoice.py", "    vat = subtotal * 0.15", "    rate = 0.15\n    vat = subtotal * rate"), timedelta(hours=2))
+    trace = s.run("from shop.invoice import make_invoice\nmake_invoice({'id': 21, 'amount': 5.0})")
+    return sha, "none-currency.log", log(trace)
+
+
+def harmless_argument(s):
+    routine(s, "weekly", "cart", "pound")
+    s.change("three-places", "Round reports to three places", lambda: s.swap(
+        "src/shop/reports.py", "round(total, 2)", "round(total, 3)"), timedelta(hours=3))
+    trace = s.run("from shop.reports import daily_report\ndaily_report([{'amount': 'free'}])")
+    return None, "free.log", log(trace)
+
+
+def moved_function(s):
+    routine(s, "weekly", "cart", "note")
+    sha = s.change("codes-module", "Move known_codes to its own file", lambda: (
+        s.swap("src/shop/rates.py", "\n\ndef known_codes():\n    return sorted(RATES)\n", ""),
+        s.write("src/shop/codes.py", "from shop.rates import RATES\n\n\ndef known_codes():\n    return sorted(RATES)\n")), timedelta(hours=11))
+    trace = s.run("from shop import rates\nimport shop.invoice\ndef page():\n    return rates.known_codes()\npage()")
+    trace[1:3] = ['  File "/srv/app/bin/codes_page.py", line 4, in page', "    return rates.known_codes()"]
+    return sha, "codes.log", log(trace)
+
+
+def swapped_order(s):
+    routine(s, "weekly", "cart", "note", "pound")
+    sha = s.change("code-first", "Put the currency first", lambda: s.swap(
+        "src/shop/invoice.py", "def in_rand(amount, code):", "def in_rand(code, amount):"), timedelta(hours=9))
+    trace = s.run("from shop.invoice import invoice_total\ninvoice_total({'id': 22, 'amount': 5.0, 'currency': 'USD'})")
+    return sha, "swapped.log", log(trace)
+
+
+def js_new_default(s):
+    routine(s, "weekly", "note", "pound")
+    s.change("round-total", "Round the cart total", lambda: s.swap(
+        "web/cart.js", "item.price * item.qty, 0);", "item.price * item.qty, 0.0);"), timedelta(hours=1))
+    m = s.line_of("web/cart.js", "items.reduce(")
+    trace = ["TypeError: Cannot read properties of null (reading 'reduce')", f"    at cartTotal (/srv/app/web/cart.js:{m}:16)",
+             "    at main (/srv/app/node_modules/web/run.js:10:3)"]
+    return None, "reduce.log", log(trace)
+
+
+def rate_as_text(s):
+    routine(s, "weekly", "cart", "note")
+    sha = s.change("exact-rates", "Keep rates as text", lambda: s.swap(
+        "src/shop/rates.py", '"USD": 18.0', '"USD": "18.0"'), timedelta(hours=16))
+    s.change("longer-label", "Say order in full", lambda: s.swap(
+        "src/shop/orders.py", 'f"ORD-{int(number):06d}"', 'f"ORDER-{int(number):06d}"'), timedelta(hours=2))
+    trace = s.run("from shop.invoice import invoice_total\ninvoice_total({'id': 23, 'amount': 5.0, 'currency': 'USD'})")
+    return sha, "text-rate.log", log(trace)
+
+
+def retry_added(s):
+    routine(s, "weekly", "cart", "note", "pound")
+    s.change("header", "Tell the provider who we are", lambda: s.swap(
+        "src/shop/payments.py", "urllib.request.Request(GATEWAY, data=body)", 'urllib.request.Request(GATEWAY, data=body, headers={"X-Shop": "sample"})'),
+        timedelta(hours=5))
+    trace = s.run("import io, urllib.request\nurllib.request.urlopen = lambda *a, **k: io.StringIO('')\n"
+                  "from shop.payments import charge\ncharge({'id': 5, 'amount': 20.0})")
+    return None, "empty-reply.log", log(trace)
+
+
+def wrong_key(s):
+    routine(s, "weekly", "cart", "note", "pound")
+    sha = s.change("quantity", "Read the quantity in full", lambda: s.swap(
+        "src/shop/orders.py", 'item["price"] * item["qty"]', 'item["price"] * item["quantity"]'), timedelta(hours=18))
+    s.change("vat-words", "Explain the tax", lambda: s.swap(
+        "src/shop/invoice.py", "    vat = subtotal * 0.15", '    label = "VAT"\n    vat = subtotal * 0.15'), timedelta(hours=1))
+    trace = s.run("from shop.invoice import basket_total\nbasket_total({'items': [{'price': 5, 'qty': 1}]})")
+    return sha, "quantity.log", log(trace)
+
+
+FOURTH_SET = [
+    Case("default-changed", "A default was taken away in another file", default_changed),
+    Case("harmless-argument", "Rounding was changed near a failure that came from new data", harmless_argument, ("harmless", "outside")),
+    Case("moved-function", "A function moved to another file", moved_function),
+    Case("swapped-order", "Two inputs changed places", swapped_order),
+    Case("js-null", "The page got nothing, just after someone edited that line", js_new_default, ("harmless", "outside")),
+    Case("rate-as-text", "A number in a table became text", rate_as_text),
+    Case("empty-reply", "The provider sent an empty reply, just after we added a header", retry_added, ("harmless", "outside")),
+    Case("wrong-key", "A field was renamed on the failing line", wrong_key),
+]
+
+
 # --- scoring ----------------------------------------------------------------------------
 
 def tool(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -921,6 +1011,7 @@ SETS = {
     "First set, used while building": FIRST_SET,
     "Second set, written after the rules were frozen": SECOND_SET,
     "Third set, harmless edits near the failure": THIRD_SET,
+    "Fourth set, written after the rules were changed for the third": FOURTH_SET,
 }
 
 if __name__ == "__main__":

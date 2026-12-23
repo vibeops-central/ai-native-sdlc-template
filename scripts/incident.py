@@ -25,6 +25,7 @@ from __future__ import annotations
 import ast
 import builtins
 import contextlib
+import difflib
 import hashlib
 import html
 import io
@@ -58,7 +59,7 @@ UNSURE = "can't tell"
 POINTS = {
     "failing line": 6, "outer line": 3, "before failing line": 4, "outer function": 2,
     "called on failing line": 4, "called earlier": 3,
-    "removed name": 5, "added name": 3, "file in trace": 1, "within a day": 2, "within three days": 1,
+    "nearby": 1, "removed name": 5, "added name": 3, "file in trace": 1, "within a day": 2, "within three days": 1,
 }
 DIRECT = {"failing line", "outer line", "before failing line", "called on failing line",
           "called earlier", "removed name", "added name"}
@@ -424,6 +425,7 @@ class Frame:
     line: int
     function: str
     source: str = ""
+    mark: str = ""        # the part of the source that the trace underlines with ^ and ~
     at: int = 0           # line in the incident file
     file: str | None = None  # the repo file it matched
 
@@ -539,6 +541,9 @@ def read_traces(lines: list[str]) -> list[dict]:
                 last = i
             elif lang == "python" and i == last + 1:
                 frames[-1].source = lines[i].strip()
+                under = lines[i + 1] if i + 1 < len(lines) else ""
+                if "^" in under and re.fullmatch(r"\s*[~^ ]+", under):
+                    frames[-1].mark = lines[i][under.index(under.strip()[0]):len(under.rstrip())].strip()
             elif lang == "python" and re.search(r"Traceback \(most recent|direct cause of|During handling of", lines[i]):
                 break
             i += 1
@@ -851,9 +856,125 @@ def find_line(rev: str, frame: Frame) -> tuple[int, str | None]:
     return 0, f"Line {frame.line} of {code(frame.file)} doesn't match the trace, so the running code may differ from this repo."
 
 
+WORD = re.compile(r"[A-Za-z_$][\w$]*|\d+(?:\.\d+)?|\S")
+
+
+def words_of(text: str) -> set[str]:
+    return {w for w in re.findall(r"[A-Za-z_$][\w$]*", text) if not keyword.iskeyword(w)}
+
+
+def focus_of(frame: Frame, line: str) -> tuple[int, int]:
+    """Where in the line it failed, as the trace shows it. The whole line when it doesn't."""
+    if frame.mark and line.count(frame.mark) == 1:
+        return line.index(frame.mark), line.index(frame.mark) + len(frame.mark)
+    return 0, len(line)
+
+
+def reading(message: str, line: str) -> tuple[int, int] | None:
+    """JavaScript names the property it could not read: amount.toFixed for (reading 'toFixed')."""
+    m = re.search(r"\(reading '([\w$]+)'\)|(?:^|\s)([\w$.]+) is not a function", message)
+    if not m or not (hit := re.search(rf"[\w$.\]\)]*\.{re.escape(m[1])}\b" if m[1] else re.escape(m[2]), line)):
+        return None
+    return hit.span()
+
+
+def touches(old: str | None, new: str, focus: tuple[int, int]) -> bool:
+    """Did the change from old to new alter the part of the line that failed? A name that was only
+    swapped for another one everywhere in it doesn't count."""
+    if old is None:
+        return True
+    a, b = [m[0] for m in WORD.finditer(old)], list(WORD.finditer(new))
+    swaps, hits = set(), 0
+    for op, i, j, k, n in difflib.SequenceMatcher(None, a, [m[0] for m in b], autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        start = b[k].start() if k < len(b) else len(new)
+        end = b[n - 1].end() if n > k else start
+        if end <= focus[0] or start >= focus[1]:
+            continue
+        hits += 1
+        swaps.add((tuple(a[i:j]), tuple(m[0] for m in b[k:n])))
+    if hits and len(swaps) == 1:
+        (was, now), = swaps
+        if len(was) == len(now) == 1 and was[0].isidentifier() and now[0].isidentifier():
+            # Renamed: the old name is gone from the line, and the new one starts the line as its target
+            # or stands alone, so it is not a field or a function that may be missing.
+            return re.search(rf"(?:\.\s*|['\"]){re.escape(now[0])}\b|\b{re.escape(now[0])}\s*\(", new) is not None
+    return hits > 0
+
+
+def binds(line: str) -> set[str]:
+    """The names a line gives a value to: a, b in `a, b = f()`, and those in def, for, with and import."""
+    names: set[str] = set()
+    if m := re.match(r"\s*(?:const |let |var )?([\w$.,\s\[\]'\"(){}]+?)\s*(?::[^=]+)?(?:[-+*/%|&]|//|\*\*)?=(?!=)", line):
+        names |= words_of(m[1])
+    if m := re.match(r"\s*(?:async )?(?:for\s+(.+?)\s+in\b|def\s+\w+\s*\((.*)|with\b.*\bas\s+(.+?):|(?:from\b.*)?\bimport\s+(.+))", line):
+        names |= words_of(" ".join(g for g in m.groups() if g))
+    if m := re.match(r"\s*([\w$]+)\.(?:append|extend|update|pop|remove|clear|insert|add|sort|setdefault)\(", line):
+        names.add(m[1])
+    return names
+
+
+def feeds(above: list[str], focus: str) -> dict[str, int]:
+    """Names that the failing part depends on, followed back through the lines above it, and how
+    many steps back each one is."""
+    wanted = dict.fromkeys(words_of(focus), 0)
+    for text in reversed(above):
+        if used := binds(text) & wanted.keys():
+            step = min(wanted[n] for n in used) + 1
+            for n in words_of(text):
+                wanted.setdefault(n, step)
+    return wanted
+
+
+def name_moved(entry: dict, name: str, side: str) -> bool:
+    """Did the commit really add this name, or take it out? A line that was changed somewhere else
+    shows it on both sides, and says nothing unless what stands next to the name was changed."""
+    count = {k: sum(len(re.findall(rf"(?<![\w]){re.escape(name)}(?![\w])", t)) for _, t in entry[k]) for k in ("added", "removed")}
+    other = "added" if side == "removed" else "removed"
+    if count[side] > count[other]:
+        return True
+    if not count[side]:
+        return False
+    for _, new in entry["added"]:
+        if not has_name(new, name):
+            continue
+        close = difflib.get_close_matches(new.strip(), [t.strip() for _, t in entry["removed"] if has_name(t, name)], 1, 0.3)
+        if not close:
+            continue
+        a, b = WORD.findall(close[0]), WORD.findall(new)
+        places = [i for i, w in enumerate(b) if w in WORD.findall(name)]
+        for op, _, _, k, n in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+            if op != "equal" and any(k - 3 <= at <= n + 1 for at in places):
+                return True
+    return False
+
+
+LEAVES = re.compile(r"^\s*(?:if|elif|else|while|try|except|return|raise|continue|break|assert)\b")
+
+
 def called_in(source: str) -> set[str]:
-    names = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", source))
+    names = set(re.findall(r"(?<!function )(?<!def )(?<!func )(?<!fn )\b([A-Za-z_]\w*)\s*\(", source))
     return {n for n in names if not keyword.iskeyword(n) and not hasattr(builtins, n) and len(n) > 2}
+
+
+def before(rev: str, path: str, line: int, ignore: list[str]) -> str | None:
+    return blame(rev, path, line, line, ignore).get(line)
+
+
+def old_line(commit: Commit, path: str, text: str) -> str | None:
+    """What this commit replaced the line from: the removed line most like it. None if it is new."""
+    entry = commit.files.get(path)
+    if not entry or not any(t.strip() == text.strip() for _, t in entry["added"]):
+        return None
+    close = difflib.get_close_matches(text.strip(), [t.strip() for _, t in entry["removed"]], 1, 0.6)
+    return close[0] if close else None
+
+
+def adds_only_options(commit: Commit, path: str, text: str) -> bool:
+    """`def f(a)` became `def f(a, b=1)`: every call still means what it did."""
+    was = old_line(commit, path, text)
+    return bool(was) and re.sub(r",\s*\w+(?:\s*:[^,=]+)?\s*=[^,)]*", "", text.strip()) == was
 
 
 def has_name(text: str, name: str) -> bool:
@@ -902,6 +1023,15 @@ def find_cause(inc: Incident, days: int) -> dict:
             else:
                 break
         where = f"line {line} of {code(frame.file)}"
+        text = source[line - 1]
+        focus = (reading(inc.message, text) if depth == 0 else None) or focus_of(frame, text)
+        # Look past edits to this line that left alone the part that failed. The one before may be it.
+        for _ in range(6):
+            if sha not in by_sha or touches(old_line(by_sha[sha], frame.file, text), text, focus):
+                break
+            by_sha[sha].add("nearby", f"It changed {where}, but not the part that failed.")
+            ignore.append(sha)
+            sha = before(rev, frame.file, line, ignore)
         if sha in by_sha:
             by_sha[sha].add("failing line" if depth == 0 else "outer line",
                             f"It last changed {where}, {'where it failed' if depth == 0 else 'which called the failing code'}.")
@@ -910,16 +1040,25 @@ def find_cause(inc: Incident, days: int) -> dict:
             notes.append(f"The failing line itself ({where}) is older than the {days} days looked at: "
                          f"{code(sha[:9])}, {stamp:%d %b %Y}.")
         spans = [f for f in functions("\n".join(source)) if f[1] <= line <= f[2]]
+        if not spans and not frame.file.endswith(".py"):  # the nearest line above that starts a function
+            near = [(a or b, n, line) for n in range(max(line - 60, 1), line) for a, b in OTHER_FUNCTION.findall(source[n - 1])]
+            spans = near[-1:]
         if spans:
             name, first, _ = spans[-1]
+            wanted = feeds(source[first - 1:line - 1], text[focus[0]:focus[1]])
             if line > first:
                 for n, s in blame(rev, frame.file, first, line - 1, ignore).items():
                     if s in by_sha and n != line and not same_code(by_sha[s], frame.file):
-                        by_sha[s].add("before failing line" if depth == 0 else "outer function",
-                                      f"It changed line {n} of {code(frame.file)}, which runs before the failing line in {code(name + '()')}.")
+                        steps = min((wanted[w] for w in binds(source[n - 1]) & wanted.keys()), default=9)
+                        if steps < 2 and (n > first or not adds_only_options(by_sha[s], frame.file, source[n - 1])):
+                            by_sha[s].add("before failing line" if depth == 0 else "outer function",
+                                          f"It changed line {n} of {code(frame.file)}, which sets a value that the failing line in {code(name + '()')} uses.")
+                        else:
+                            by_sha[s].add("nearby", f"It changed line {n} of {code(frame.file)}, above the failing line, but nothing that line uses directly.")
             for c in commits:  # lines taken out of the function leave no trace in blame
                 entry = c.files.get(frame.file)
-                if entry and entry["removed"] and not entry["added"] and name in changed_functions(c, frame.file):
+                if (entry and entry["removed"] and not entry["added"] and name in changed_functions(c, frame.file)
+                        and any(LEAVES.match(t) or binds(t) & wanted.keys() for _, t in entry["removed"])):
                     c.add("before failing line" if depth == 0 else "outer function",
                           f"It took lines out of {code(name + '()')}, which is in the trace.")
         else:
@@ -942,7 +1081,7 @@ def find_cause(inc: Incident, days: int) -> dict:
             hits = []
             for c in commits:
                 for path, entry in c.files.items():
-                    if any(has_name(t, name) for _, t in entry[side]) and not same_code(c, path):
+                    if name_moved(entry, name, side) and not same_code(c, path):
                         hits.append((c, path))
                         break
             for c, path in hits:  # a name that many commits touch says less about each

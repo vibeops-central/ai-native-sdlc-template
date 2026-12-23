@@ -97,6 +97,11 @@ def test_masks_the_shapes_that_logs_use(text):
     assert not re.search("hunter2|27825550142|Naledi", masked) and "[masked" in masked
 
 
+def test_masks_every_item_of_a_list_even_plain_words():
+    masked = incident.Masker().line('{"passwords": ["sunshine", "letmein"], "region": "eu"}')
+    assert "sunshine" not in masked and "letmein" not in masked and '"eu"' in masked and json.loads(masked)
+
+
 @pytest.mark.parametrize("text", [
     "jwt.InvalidToken: Signature verification failed", "TypeError: f() missing 1 required argument: 'token'",
     "2026-11-20T10:00:00Z ERROR 12 users got a cookie, author: unknown", "shop.AuthError: monkey=1 tokenizer=fast",
@@ -426,7 +431,31 @@ def test_first_set_score():
 def test_second_set_score():
     """The harder set. Mistakes are kept here on purpose, so an honest score stays on record."""
     rows = {r["case"]: r for r in samples.score(samples.SECOND_SET)}
-    unsure = {"slow-page", "other-side", "config-type", "reported-late"}
-    expected = {k: "wrong" if k == "honest-decoy" else "can't tell" if k in unsure else "right" for k in rows}
-    assert {k: r["result"] for k, r in rows.items()} == expected
-    assert rows["honest-decoy"]["confidence"] == "medium"
+    unsure = {"slow-page", "other-side", "config-type", "honest-decoy"}
+    assert {k: r["result"] for k, r in rows.items()} == {k: "can't tell" if k in unsure else "right" for k in rows}
+
+
+def test_third_set_score():
+    """Harmless edits near the failure. Five were blamed before, three of them with high confidence."""
+    rows = {r["case"]: r["result"] for r in samples.score(samples.THIRD_SET)}
+    assert rows == {k: "can't tell" if k == "two-results" else "right" for k in rows}
+
+
+def test_fourth_set_score():
+    """Written after the rules and scored once. One wrong answer stays on record."""
+    rows = {r["case"]: r for r in samples.score(samples.FOURTH_SET)}
+    unsure = {"default-changed", "swapped-order", "rate-as-text"}
+    assert {k: r["result"] for k, r in rows.items()} == {
+        k: "wrong" if k == "empty-reply" else "can't tell" if k in unsure else "right" for k in rows}
+    assert rows["empty-reply"]["confidence"] == "medium"
+
+
+@pytest.mark.parametrize("old, new, focus, answer", [
+    ("return round(a * f(b), 2)", "return round(a * f(b), 3)", "a * f(b)", False),
+    ("return round(a * f(b), 2)", "return round(a * g(b), 2)", "a * g(b)", True),
+    ("return rows[1]", "return rows[2]", "rows[2]", True), ("clean = text.strip()", "cleaned = text.strip()", "cleaned = text.strip()", False),
+    ("x = row.price", "x = row.cost", "x = row.cost", True), ("return a", "return a / b", "a / b", True), (None, "return a", "a", True),
+])
+def test_an_edit_counts_only_when_it_touches_the_part_that_failed(old, new, focus, answer):
+    at = new.index(focus)
+    assert incident.touches(old, new, (at, at + len(focus))) is answer
