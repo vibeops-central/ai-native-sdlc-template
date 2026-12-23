@@ -276,6 +276,9 @@ OUTSIDE = re.compile(
     r"connection (?:refused|reset|aborted|timed out)|ECONN(?:REFUSED|RESET|ABORTED)|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|"
     r"name or service not known|temporary failure in name resolution|getaddrinfo|network is unreachable|no route to host|"
     r"certificate (?:has expired|verify failed)|CERTIFICATE_VERIFY_FAILED|no space left on device|ENOSPC|disk quota|"
+    r"timed out|\b(?:Timeout|ConnectTimeout|ReadTimeout|Memory|SSL|SSLCertVerification|BrokenPipe|ConnectionReset)Error\b|"
+    r"\b(?:Read|Connect|Connection|Gateway)\s?Time-?out\b|socket\.timeout|RemoteDisconnected|broken pipe|EPIPE|socket hang up|"
+    r"closed (?:the )?connection|nodename nor servname|HTTP Error (?:429|5\d\d)|too many (?:requests|connections)|"
     r"out of memory|OOMKilled|cannot allocate memory|too many open files|bad gateway|service unavailable|"
     r"\b50[234]\b.{0,20}\b(?:from|upstream)|upstream", re.I)
 BOSSY = re.compile(r"status\**\s*:\s*\**\s*(approved|done)|owner \(human\)|risk\s*:\s*routine|gate\.py|acceptance_lock|"

@@ -327,6 +327,23 @@ def test_a_failing_line_that_was_masked_is_still_found(shop):
     assert cause["commit"] == truth and not any("may differ" in n for n in cause["notes"])
 
 
+@pytest.mark.parametrize("error", [
+    "TimeoutError('The read operation timed out')", "MemoryError()", "BrokenPipeError(32, 'Broken pipe')",
+    "urllib.error.HTTPError('u', 500, 'Internal Server Error', {}, None)",
+    "urllib.error.HTTPError('u', 429, 'Too Many Requests', {}, None)",
+    "http.client.RemoteDisconnected('Remote end closed connection without response')",
+    "ssl.SSLError('[SSL: WRONG_VERSION_NUMBER] wrong version number')",
+])
+def test_an_outside_failure_does_not_blame_the_last_edit_of_that_line(shop, error):
+    shop.change("rename", "Call the reply an answer", lambda: (
+        shop.swap("src/shop/payments.py", "timeout=timeout) as reply:", "timeout=timeout) as answer:"),
+        shop.swap("src/shop/payments.py", "json.load(reply)", "json.load(answer)")), timedelta(hours=1))
+    trace = shop.run("import http.client, ssl, urllib.request, urllib.error\ndef fail(*a, **k):\n"
+                     f"    raise {error}\nurllib.request.urlopen = fail\nfrom shop.payments import charge\ncharge({{'id': 5}})")
+    result = send(shop, samples.log(trace), "outside.log")
+    assert result["cause"]["commit"] is None and any("look there first" in n for n in result["cause"]["notes"])
+
+
 # --- how often it is right --------------------------------------------------------------
 
 def test_first_set_score():
