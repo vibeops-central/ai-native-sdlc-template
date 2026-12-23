@@ -1,0 +1,136 @@
+# Proof that a person approved
+
+`Status: approved` is a line of text, and an agent can type it. `scripts/approval.py` replaces
+that trust with a signature over the exact intent, spec and acceptance tests, checked against
+a list of people that is read from main.
+
+This is a prototype for issue 6. It is not wired into the gate or CI.
+
+## Judge it in five minutes
+
+Run these from the top of the repo. They need Python 3.11 and git, and no keys.
+
+1. Open `docs/examples/proof-of-approval/page.html`. Three pull requests say they are approved.
+   Look for which one a person really signed.
+2. Run the attacks (about 15 seconds, longer on a busy machine):
+   ```bash
+   python docs/examples/proof-of-approval/attacks.py -v
+   ```
+   Look at the seven marked `NOT STOPPED`. They decide whether this is worth having.
+3. See what a person sees before signing:
+   ```bash
+   python docs/examples/proof-of-approval/show_request.py
+   ```
+   Ask yourself if you would really read it, and if the "LOOK TWICE" part would stop you.
+4. Read "What you must set up" below. If you wouldn't do all five steps, drop this.
+
+## How it works
+
+| Command | Who runs it | What it does |
+|---|---|---|
+| `approval.py request <change>` | Anyone | Shows exactly what an approval would cover, and what changed since the last real one |
+| `approval.py sign <change> --as NAME --key FILE` | The person | Shows the same, asks, and signs with `ssh-keygen` |
+| `approval.py verify` | CI | Passes or fails each change in the pull request, with the reason |
+
+Signing adds two files to the change folder: `approval.txt`, which you can read, and its
+signature. The main branch lists who may approve in `.sdlc/allowed_signers`, for example:
+
+```
+ada namespaces="sdlc-approval" sk-ssh-ed25519@openssh.com AAAA...
+```
+
+Key types that start with `sk-` live in hardware, and sign that they were touched. Only those
+count by default. The line `# policy: passphrase-keys-ok` lets ordinary keys count too, and
+then the result says that it does not show a person was there.
+
+The signature check is written in Python here because OpenSSH 9.6 and other released versions
+accept a hardware signature without checking for the touch. It gives the right answer on
+signatures made by OpenSSH itself (`openssh-vectors/`).
+
+## What you must set up
+
+Without every one of these, a pass means very little.
+
+1. **A key that needs you.** With a security key: `ssh-keygen -t ed25519-sk -O verify-required
+   -f ~/.ssh/approval`. A recent Mac can use Touch ID instead: search for "ssh-keychain.dylib".
+   We have tried neither with this script. Never list a key that an agent made for you.
+2. **A place to sign that the agent can't reach.** Another computer, or at least another user
+   account, with its own clone and main's copy of `approval.py`. Otherwise the agent can
+   change what you see.
+3. **A protected main branch.** No direct pushes and no bypass, not for admins either.
+4. **An agent without your GitHub login.** With your admin token it can switch step 3 off.
+5. **A CI job that the pull request can't edit.** The job in
+   `changes/0002-proof-of-approval/plan.md` runs main's copy. A person must review any
+   edit to `.github/`, because a pull request could add a job with the same name.
+
+## Threats
+
+The agent has a full shell in the working copy. Each row is run for real by `attacks.py`.
+"Detected" means the person is shown it before signing, so it depends on them noticing.
+
+| # | What the agent tries | Result | Why |
+|---|---|---|---|
+| 1 | Set the status line to approved | Stopped | The status line proves nothing now. Only a signature counts. |
+| 2 | Commit as the person | Stopped | Git author names are free text and are never read. |
+| 3 | Sign as ada with the agent's own key | Stopped | The key is not listed on main. |
+| 4 | Claim ada's public key in a signature the agent made | Stopped | Anyone can copy a public key. The maths then doesn't fit. |
+| 5 | Add its own key in the same pull request | Stopped | The list of approvers is read from main, not from the pull request. |
+| 6 | Slip a new approver in behind a real approval | Stopped | A real approval doesn't cover rule-file edits the person was not shown. |
+| 7 | Keep an old approval on a new spec | Stopped | The approval holds the hash of the text. |
+| 8 | Edit an acceptance test after approval | Stopped | The tests are hashed too. |
+| 9 | Add a file next to the approved tests (conftest.py, a compiled .pyc) | Stopped | Every file in the folder counts, caches included. |
+| 10 | Copy the approval to another change | Stopped | The change's name is in the signed text. |
+| 11 | Rename the approved change | Stopped | Full paths and the name are in the signed text. |
+| 12 | Copy an approval from another repo | Stopped | The repo's first commit is in the signed text. |
+| 13 | Reuse a signature ada made for something else (a signed commit) | Stopped | Signatures carry their purpose. Ours is sdlc-approval, git's is git. |
+| 14 | Bring back an older approved spec after a newer one was merged | Stopped | Each approval names the one it replaces on main. |
+| 15 | Bring back an older approved spec inside the same open pull request | **NOT STOPPED** | Ada really did approve both, and nothing on main says which came last. The date shown is the older one. |
+| 16 | Change the date or the name inside a signed approval | Stopped | The whole record is signed. |
+| 17 | Delete an approved change and its tests | Stopped | Deleting approved files counts as a rule-file edit, so it needs its own approval. |
+| 18 | Make spec.md a link to a file it can edit later | Stopped | Links are refused. |
+| 19 | Change only the line endings | Stopped | Exact bytes are hashed. It has to be approved again. |
+| 20 | Use a look-alike or oddly cased folder name (Changes/, Cyrillic letters) | Stopped | Names that only look like a change folder or a rule file are refused. |
+| 21 | Hide text from the person with invisible or right-to-left characters | Detected | They are printed as codes, with a warning. The person still has to notice. |
+| 22 | Hide a line with terminal codes that erase it | Detected | Control codes are printed, not obeyed. |
+| 23 | Plant a fake "last approval" so the bad part is missing from the diff | Detected | Only a last approval with a real signature is used. Otherwise everything is shown. |
+| 24 | Swap the checker in the pull request, CI runs main's copy | Stopped | The fake never runs, and editing scripts/ needs its own approval. |
+| 25 | Swap the checker in the pull request, CI runs the pull request's copy | **NOT STOPPED** | Then the agent marks its own exam. The CI job must take the script, and the job itself, from main. |
+| 26 | Aim the pull request at a branch where it added its own key | Stopped | Only if the CI job always compares with main and never with a branch the pull request picks. |
+| 27 | Make git lie about a file with `git replace` | Stopped | Replace refs are ignored. |
+| 28 | Use a hardware key that signs without a touch | Stopped | The key reports whether it was touched, and that report is signed. |
+| 29 | Use ada's unlocked ordinary key, main accepts only hardware keys (default) | Stopped | An ordinary key can't show that a person was there. |
+| 30 | Use ada's unlocked ordinary key, main allows passphrase keys | **NOT STOPPED** | An open ssh-agent, a key without a passphrase or a stolen passphrase signs like ada. It looks the same. |
+| 31 | Show ada one text and have her key sign another | **NOT STOPPED** | On a machine the agent controls it can change the script, the terminal or ssh-keygen. A touch proves somebody was there, not what they read. Sign on a machine or account the agent can't reach. |
+| 32 | Push its own key straight to main (branch protection off, or an admin login) | **NOT STOPPED** | Whoever can write to main decides who counts as a person. |
+| 33 | Build something other than the approved spec | **NOT STOPPED** | The approval is of the plan, not of the code. The acceptance tests and the review have to catch this. |
+| 34 | Switch the tests off from outside their folder (a root conftest.py) | **NOT STOPPED** | Not covered here. gate.py test checks that approved tests ran, and pr-check warns about runner config. |
+
+Not tested, because they need GitHub itself: a second job with the same name, a status posted
+with a stolen token, and a check result carried over when a pull request changes its target.
+Also not covered: a mistake in the signature code, and a person who signs without reading.
+
+## What is real and what is made up
+
+- Real: the checker, the git commits, the signatures and every verdict. OpenSSH made the
+  signatures in `openssh-vectors/`.
+- Made up: the repo in each run, ada and the agent. Their keys are made at run time and kept
+  in memory or a temp folder.
+- Simulated: the hardware keys are software that writes the same bytes. No real security
+  key, Touch ID or person's approval has been through this yet.
+
+## What doesn't work yet
+
+- Signing with the real `ssh-keygen` is untested here, because the build machine has none. One
+  test covers it and runs by itself where `ssh-keygen` exists. The other signing tests use a stand-in.
+- Two older tests in `tests/sdlc/test_template.py` fail while `changes/0002-proof-of-approval/`
+  exists. They expect the template to ship only change 0000.
+- Nobody has looked at `page.html` in a browser yet. The build machine had none.
+- RSA and ordinary ECDSA keys are not accepted. Names in the list are matched exactly, with no wildcards.
+- It does not check that higher-risk changes were approved by a second person.
+
+## Best next steps
+
+1. Approve one real change with a real security key or Touch ID, from a separate account. Time it.
+2. Add the CI job and try the untested GitHub attacks on a throwaway repo.
+3. Have someone who knows cryptography review the signature code, or replace it with
+   `ssh-keygen` once a version that can require a touch is common.

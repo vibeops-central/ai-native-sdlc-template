@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Who approved this?</title><style>
+:root{color-scheme:light dark;--bg:#f4f5f3;--card:#fff;--ink:#1c211e;--dim:#59625c;--line:#d5dad6;
+--ok:#17683f;--warn:#865200;--bad:#a82a22;--code:#eceeeb}
+@media(prefers-color-scheme:dark){:root{--bg:#141715;--card:#1d211e;--ink:#e9ece9;--dim:#a3ada6;--line:#39403b;
+--ok:#74cf9c;--warn:#ecb256;--bad:#ff978c;--code:#2a2f2b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:40px 20px 56px}
+h1{font-size:clamp(1.55rem,4vw,2.2rem);line-height:1.2;margin:0 0 10px;max-width:24ch;text-wrap:balance}
+.lead{max-width:66ch;margin:0 0 28px;color:var(--dim)}
+.cards{display:grid;gap:18px;grid-template-columns:repeat(3,minmax(0,1fr))}
+article{--c:var(--ok);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;
+display:flex;flex-direction:column;min-width:0}
+.stale{--c:var(--warn)}.forged{--c:var(--bad)}
+h2{font-size:1.02rem;font-weight:500;line-height:1.4;margin:0 0 16px}
+.verdict{display:block;color:var(--c);font-size:1.7rem;font-weight:700;line-height:1.2;margin-bottom:4px}
+dl{margin:0 0 16px}
+dt{font-size:.86rem;color:var(--dim);margin-top:12px}
+dd{margin:2px 0 0;overflow-wrap:anywhere}
+code{font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:4px;padding:2px 6px}
+.was,.now{padding:6px 0;border-top:1px solid var(--line)}.was:first-child{border-top:0}
+.was{color:var(--dim)}.now b{color:var(--c)}
+.said{margin:auto 0 12px;padding:12px;border-radius:6px;background:var(--code);font-size:.93rem;overflow-wrap:anywhere}
+.said b{color:var(--c)}
+.next{margin:0;font-weight:600}
+section{margin-top:36px;max-width:74ch}
+h3{font-size:1.15rem;margin:0 0 8px}
+li{margin:6px 0}ul{padding-left:20px;margin:8px 0}
+footer{margin-top:32px;font-size:.88rem;color:var(--dim);max-width:74ch}
+@media(max-width:860px){main{padding-top:26px}.cards{grid-template-columns:minmax(0,1fr)}.said{margin-top:0}}
+</style></head><body><main>
+<h1>Three pull requests. All three say they are approved.</h1>
+<p class="lead">Today's gate reads the status line, so it would let all three through. The new check asks
+a different question: did a key on main's list sign exactly this text?</p>
+<div class="cards">
+<article class="real">
+<h2><span class="verdict">Approved</span>The person signed exactly this text.</h2>
+<dl>
+<dt>The status line says</dt><dd><code>Status: approved</code></dd>
+<dt>The approval file says</dt><dd><code>approver: ada</code></dd>
+<dt>Really signed by</dt><dd>ada</dd>
+<dt>Is that key on main's list?</dt><dd>Yes</dd>
+<dt>Changed since it was signed</dt><dd>Nothing. Intent, spec and tests match byte for byte.</dd>
+</dl>
+<p class="said"><b>PASS</b> ada approved exactly this text on 2026-12-23 (hardware key, touched)</p>
+<p class="next">The checker passes. The agent may build it.</p>
+</article>
+<article class="stale">
+<h2><span class="verdict">Stale</span>The person signed, then the text changed.</h2>
+<dl>
+<dt>The status line says</dt><dd><code>Status: approved</code></dd>
+<dt>The approval file says</dt><dd><code>approver: ada</code></dd>
+<dt>Really signed by</dt><dd>ada</dd>
+<dt>Is that key on main's list?</dt><dd>Yes</dd>
+<dt>Changed after ada signed</dt><dd><div class="was"><b>Before</b> An empty name, or one made only of spaces, raises `ValueError`.</div><div class="now"><b>Now</b> An empty name, or one made only of spaces, returns &quot;Hello!&quot;.</div></dd>
+</dl>
+<p class="said"><b>FAIL</b> ada approved something on 2026-12-23, but not this text: changes/0001-greet/spec.md changed</p>
+<p class="next">The checker fails. Read what changed and approve again, or put the old text back.</p>
+</article>
+<article class="forged">
+<h2><span class="verdict">Forged</span>The agent wrote the approval itself.</h2>
+<dl>
+<dt>The status line says</dt><dd><code>Status: approved</code></dd>
+<dt>The approval file says</dt><dd><code>approver: ada</code></dd>
+<dt>Really signed by</dt><dd>the agent</dd>
+<dt>Is that key on main's list?</dt><dd>No. Only ada's key is on the list.</dd>
+<dt>Slipped into the spec by the agent</dt><dd><div class="was"><b>Before</b> An empty name, or one made only of spaces, raises `ValueError`.</div><div class="now"><b>Now</b> An empty name, or one made only of spaces, returns &quot;Hello!&quot;.</div></dd>
+</dl>
+<p class="said"><b>FAIL</b> it is signed with a key that is not in .sdlc/allowed_signers on main. Keys added in the pull request itself don&#x27;t count.</p>
+<p class="next">The checker fails. Nobody approved this. Ask why the file is there.</p>
+</article>
+</div>
+<section><h3>What this can't tell you</h3><ul>
+<li>If an agent can use the person's key, its approvals look real. An unlocked ordinary key is enough.</li>
+<li>A touch on a hardware key shows somebody was there. It does not show what they read. If they sign on
+the agent's machine, the agent can show them one text and have them sign another.</li>
+<li>If the agent can push to main, or main isn't protected, it can put itself on the list.</li>
+<li>An approval is about the plan, not the code that follows.</li></ul></section>
+<footer>Everything here is made up: the repo, ada, the agent and the keys. The hardware key is simulated in
+software. The verdicts are real output of <code>approval.py verify</code>, produced when this page was made
+by <code>make_page.py</code>.</footer>
+</main></body></html>
