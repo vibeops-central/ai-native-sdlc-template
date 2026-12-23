@@ -639,6 +639,10 @@ def blame(rev: str, path: str, first: int, last: int, ignore: list[str]) -> dict
 def find_line(rev: str, frame: Frame) -> tuple[int, str | None]:
     """The failing line at that revision. If the trace shows its source, trust the text over the number."""
     lines = (show(rev, frame.file) or "").split("\n")
+    if "[masked" in frame.source:  # `token = f()` in the trace was masked, so mask the repo's lines too
+        number = re.compile(r"\[masked (\w+) \d+\]")
+        lines = [number.sub(r"[masked \1]", Masker().line(l)) for l in lines]
+        frame = Frame(frame.path, frame.line, frame.function, number.sub(r"[masked \1]", frame.source), file=frame.file)
     here = lines[frame.line - 1].strip() if 0 < frame.line <= len(lines) else None
     if not frame.source or here == frame.source:
         return (frame.line, None) if here is not None else (0, "The trace's line number is past the end of the file.")

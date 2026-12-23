@@ -308,6 +308,16 @@ def test_page_escapes_incident_text(shop):
     assert not re.search(r"(?:src|href)=|url\(|@import", page)
 
 
+def test_a_failing_line_that_was_masked_is_still_found(shop):
+    line = 'token = order["discount"]'
+    shop.swap("src/shop/invoice.py", 'return round(total * (1 - order["discount"] / 100), 2)', f"{line}\n    return total - token")
+    truth = shop.commit("Name the token", samples.T0 - timedelta(hours=1))
+    trace = shop.run("from shop.invoice import invoice_total\ninvoice_total({'id': 7, 'amount': 120.0})")
+    assert any(line in l for l in trace)
+    cause = send(shop, samples.log(trace), "masked.log")["cause"]
+    assert cause["commit"] == truth and not any("may differ" in n for n in cause["notes"])
+
+
 # --- how often it is right --------------------------------------------------------------
 
 def test_first_set_score():
