@@ -278,6 +278,15 @@ def lookalike_folder():
         return cased if not cyrillic["ok"] else cyrillic
 
 
+@attack("Put SPEC.md next to the signed spec.md (one of them wins on a Mac or Windows disk)", STOPPED,
+        "A file that only looks like the intent, the spec or the approval is refused.", "tampered")
+def second_spec():
+    with approved() as lab:
+        lab.write(SPEC.replace("spec", "SPEC"), "Status: approved\n")
+        lab.commit()
+        return lab.verify()
+
+
 @attack("Hide text from the person with invisible or right-to-left characters", DETECTED,
         "They are printed as codes, with a warning. The person still has to notice.")
 def hidden_text():

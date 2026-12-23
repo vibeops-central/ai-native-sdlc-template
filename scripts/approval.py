@@ -461,6 +461,12 @@ class View:
         for path in paths:
             if path not in self.head:
                 raise Problem("missing", f"{path} does not exist")
+        # On a disk that ignores case, SPEC.md takes the place of the spec.md that was signed.
+        signed = {skeleton(f"{CHANGES}{change}/{n}"): n for n in ("intent.md", "spec.md", RECORD, SIGNATURE)}
+        for path in self.head:
+            real = signed.get(skeleton(path))
+            if real and path != f"{CHANGES}{change}/{real}":
+                raise Problem("tampered", f"{visible(path)} looks like {real} but is another file")
         if not tests:
             raise Problem("missing", f"{TESTS}{change}/ has no acceptance tests")
         for path in tests:
