@@ -29,7 +29,9 @@ Risk: higher
 - The code changes after approval: still approved. Only the intent, spec and tests are covered.
 - Any other byte in a covered file changes, line endings included: stale.
 - A file is added to the acceptance folder, caches included: stale.
-- A covered file is a link, or a name only looks like a change folder or rule file: tampered.
+- A covered file or a whole change folder is a link, or a name only looks like a change folder, a
+  rule file, the intent, the spec or the approval: tampered.
+- The name given for main fits a branch and also a tag: exit code 2.
 - An old approval comes back after a newer one was merged: stale.
 - An approved change is deleted: needs another change whose approval lists the deletion.
 - A shallow clone, an unknown branch or more than one merge base: exit code 2.

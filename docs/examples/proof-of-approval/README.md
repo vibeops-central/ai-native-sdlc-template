@@ -112,6 +112,10 @@ Not tested, because they need GitHub itself: a second job with the same name, a 
 with a stolen token, and a check result carried over when a pull request changes its target.
 Also not covered: a mistake in the signature code, and a person who signs without reading.
 
+Two limits we did measure. A fork, or a second clone with the same first commit, counts as the same
+repo, so an approval given in one also passes in the other (row 12 is about unrelated repos). And
+only the usual look-alike letters are caught.
+
 ## What is real and what is made up
 
 - Real: the checker, the git commits, the signatures and every verdict. OpenSSH made the
