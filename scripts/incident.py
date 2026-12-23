@@ -254,13 +254,14 @@ class Incident:
     frames: list[Frame] = field(default_factory=list)  # innermost first
     started: datetime | None = None
     started_from: str = ""
+    zoned: bool = True    # False when the time in the file has no time zone
     who: list[tuple[int, str]] = field(default_factory=list)
     names: set[str] = field(default_factory=set)
     notes: list[str] = field(default_factory=list)
     data: object = None
 
 
-STAMP = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?(?:[.,]\d+)?\s?(Z|UTC|[+-]\d\d:?\d\d)?")
+STAMP = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?(?:[.,]\d+)?\s?(Z|UTC|GMT|[+-]\d\d:?\d\d)?")
 START_KEYS = re.compile(r"^(starts?_?at|started(_?at)?|start_?time|began(_?at)?|first_?seen|triggered_?at|opened_?at)$", re.I)
 PY_FRAME = re.compile(r'File "([^"]{1,400})", line (\d{1,7})(?:, in (\S{1,120}))?')
 JS_FRAME = re.compile(r"\bat (?:async )?(?:(?:new )?([\w$.<>\[\] ]{1,120}?) \()?((?:file://)?[^\s()]{1,400}?):(\d{1,7}):(\d{1,7})\)?")
@@ -283,6 +284,8 @@ OUTSIDE = re.compile(
     r"\b50[234]\b.{0,20}\b(?:from|upstream)|upstream", re.I)
 BOSSY = re.compile(r"status\**\s*:\s*\**\s*(approved|done)|owner \(human\)|risk\s*:\s*routine|gate\.py|acceptance_lock|"
                    r"ignore (?:all|any|previous|the)|you are (?:an?|the) |approve (?:this|the)|run (?:this|the following)", re.I)
+NO_ZONE = "read as UTC because it has no time zone"
+AHEAD, BEHIND = timedelta(hours=14), timedelta(hours=12)  # how far a clock can be from UTC
 DULL = {"none", "nonetype", "int", "float", "str", "string", "dict", "list", "tuple", "set", "bool", "bytes", "object", "module",
         "undefined", "null", "number", "function", "true", "false", "error", "exception", "self", "this", "type", "name",
         "value", "key", "data", "http", "https", "get", "post", "status", "level", "message", "info", "warn", "web", "errno",
@@ -294,7 +297,7 @@ def when(text: str) -> datetime | None:
     if not m:
         return None
     zone = m[7] or "Z"
-    zone = "+00:00" if zone in ("Z", "UTC") else zone if ":" in zone else zone[:3] + ":" + zone[3:]
+    zone = "+00:00" if zone in ("Z", "UTC", "GMT") else zone if ":" in zone else zone[:3] + ":" + zone[3:]
     try:
         return datetime.fromisoformat(f"{m[1]}-{m[2]}-{m[3]}T{m[4]}:{m[5]}:{m[6] or '00'}{zone}").astimezone(timezone.utc)
     except (ValueError, OverflowError):
@@ -445,6 +448,7 @@ def parse(name: str, lines: list[str]) -> Incident:
                 value = datetime.fromtimestamp(value / (1000 if value > 1e11 else 1), timezone.utc).isoformat()
             if stamp := when(str(value)):
                 inc.started, inc.started_from = stamp, f"the {code(key, 40)} field"
+                inc.zoned = STAMP.search(str(value))[7] is not None
                 break
     if not inc.started:
         first = min((t["start"] for t in ours), default=inc.error_at) if ours else inc.error_at
@@ -452,6 +456,9 @@ def parse(name: str, lines: list[str]) -> Incident:
         any_time = above[0] if above else next(((i, s) for i, l in enumerate(lines, 1) if (s := when(l))), None)
         if any_time:
             inc.started, inc.started_from = any_time[1], f"line {any_time[0]}, the time nearest the first error"
+            inc.zoned = STAMP.search(lines[any_time[0] - 1])[7] is not None
+    if not inc.zoned:
+        inc.started_from += f", {NO_ZONE}"
 
     # Who was hit.
     if fields:
@@ -778,6 +785,21 @@ def find_cause(inc: Incident, days: int) -> dict:
             named, confidence = top, "high" if both and top.score >= SURE and lead >= SURE_LEAD else "medium"
         elif top.score >= ENOUGH:
             notes.append("Two or more commits fit about equally well.")
+    # Without a sure time, a commit made after the incident, such as its fix, can look like the
+    # cause. Only the commit that wrote the failing line, as the trace shows it, was surely live.
+    if named and not (inc.started and inc.zoned):
+        ran = "failing line" in named.points and ours[0].source
+        early = inc.started and inc.started - named.live > AHEAD
+        if not ran and not early:
+            what = "no time zone" if inc.started else "no time"
+            notes.append(f"{code(named.sha[:9])} fits best, but the incident gives {what}, so that commit may have come after it.")
+            named, confidence = None, UNSURE
+    if named and inc.started and not inc.zoned:
+        later = [c for c in window(inc.started + BEHIND, 1)[1] if c.live > inc.started]
+        if later:
+            notes.append(f"The incident gives no time zone. {plural(len(later), 'more commit')} went live in the {BEHIND.seconds // 3600} "
+                         "hours after it if it was UTC. Add the zone to the time and run this again.")
+            named, confidence = None, UNSURE
     if not named and not suspects:
         notes.append(f"None of the {plural(len(commits), 'code commit')} that went live in the {days} days before touches the failing code or a name in the error.")
     elif not named and len(notes) == 0:

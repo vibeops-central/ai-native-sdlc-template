@@ -344,6 +344,40 @@ def test_an_outside_failure_does_not_blame_the_last_edit_of_that_line(shop, erro
     assert result["cause"]["commit"] is None and any("look there first" in n for n in result["cause"]["notes"])
 
 
+def no_zone(text, hours):
+    """The same log from a server whose clock is `hours` ahead of UTC and doesn't say so."""
+    return re.sub(r"2026-11-20T(\d\d):(\d\d):(\d\d)Z", lambda m: f"2026-11-20 {int(m[1]) + hours:02}:{m[2]}:{m[3]}", text)
+
+
+def test_a_fix_made_afterwards_is_not_blamed_when_the_time_is_unclear(shop):
+    trace = shop.run("from shop.invoice import make_invoice\nmake_invoice({'id': 1, 'amount': 2, 'currency': 'XXX'})")
+    shop.change("skip-xxx", "Skip currency XXX", lambda: shop.swap(
+        "src/shop/rates.py", "    return RATES[code.upper()]",
+        "    if code.upper() == 'XXX':\n        return 1.0\n    return RATES[code.upper()]"), timedelta(hours=-1))
+    text = samples.log(trace)
+    for name, version, says in (("z.log", text, ""), ("trace.txt", "\n".join(trace), "no time"),
+                                ("ahead.log", no_zone(text, 2), "no time zone")):
+        cause = send(shop, version, name)["cause"]
+        assert cause["commit"] is None, name
+        assert says in " ".join(cause["notes"]), name
+
+
+def test_changes_that_may_have_been_live_are_not_ignored_when_the_zone_is_missing(shop):
+    shop.change("row", "Name the order row", lambda: shop.swap(
+        "src/shop/invoice.py", "    row = orders.load_order(raw)", "    line = orders.load_order(raw)\n    row = dict(line)"),
+        timedelta(days=2))
+    shop.change("slim", "Drop fields nobody uses", lambda: shop.swap(
+        "src/shop/orders.py", '        "currency": order.get("currency", "ZAR"),\n', ""), timedelta(minutes=30))
+    trace = shop.run("from shop.invoice import make_invoice\nmake_invoice({'id': 1, 'amount': 2, 'currency': 'USD'})")
+    result = send(shop, no_zone(samples.log(trace), -5), "behind.log")
+    assert result["cause"]["commit"] is None and "no time zone" in " ".join(result["cause"]["notes"])
+    assert "no time zone" in (folder(shop, result) / "intent.md").read_text().split("**When it began**")[1].split("##")[0]
+
+
+def test_a_cause_that_is_in_the_trace_is_still_named_without_a_time_zone(shop):
+    assert send(shop, no_zone(shop.text, 2), "sast.log")["cause"]["commit"] == shop.truth
+
+
 # --- how often it is right --------------------------------------------------------------
 
 def test_first_set_score():
