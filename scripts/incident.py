@@ -60,8 +60,10 @@ POINTS = {
 }
 DIRECT = {"failing line", "outer line", "before failing line", "called on failing line",
           "called earlier", "removed name", "added name"}
-# For failures of the network, disk or memory, only these say that the code changed the outcome.
-DIRECT_OUTSIDE = {"failing line", "removed name", "added name"}
+# When the network, the disk or a certificate fails, editing the line that noticed it proves
+# nothing. Only a name from the error in the diff does (a changed address or time limit).
+DIRECT_OUTSIDE = {"removed name", "added name"}
+NAMES = {"removed name", "added name"}
 ENOUGH, SURE = 5, 8
 LEAD, SURE_LEAD = 2, 3
 
@@ -178,6 +180,9 @@ def read_incident(path: Path) -> tuple[list[str], Masker]:
     if not text.strip():
         raise SystemExit(f"{path.name} is empty.")
     masker = Masker()
+    # JSON can spell any letter as \u0061, which would walk past the masking.
+    text = re.sub(r"(?<!\\)\\u00([2-7][0-9a-fA-F])",
+                  lambda m: c if (c := chr(int(m[1], 16))) not in '"\\\x7f' else m[0], text)
     lines = [HIDDEN.sub("", ANSI.sub("", l)).replace("\t", "    ")[:MAX_LINE] for l in BREAKS.split(text)]
     return masker.lines(lines), masker
 
@@ -269,7 +274,9 @@ def flatten(value: object, key: str = "", depth: int = 0) -> list[tuple[str, obj
         return [x for k, v in value.items() for x in flatten(v, str(k), depth + 1)]
     if isinstance(value, list):
         return [x for v in value[:200] for x in flatten(v, key, depth + 1)]
-    return [(key, value)]
+    if isinstance(value, str):  # decoding brings back line breaks and control characters
+        value = "\n".join(Masker().lines([HIDDEN.sub("", ANSI.sub("", l)) for l in BREAKS.split(value)]))
+    return [(HIDDEN.sub("", BREAKS.sub(" ", key)), value)]
 
 
 def line_with(lines: list[str], text: str) -> int:
@@ -412,7 +419,7 @@ def parse(name: str, lines: list[str]) -> Incident:
     if fields:
         for key, value in fields:
             if HIT_KEYS.search(key) and value not in (None, "", True, False):
-                inc.who.append((line_with(lines, key), f"{key}: {value}"))
+                inc.who.append((line_with(lines, key), BREAKS.sub(" ", f"{key}: {value}")))
     else:
         inc.who = [(i, l.strip()) for i, l in enumerate(lines, 1) if HIT.search(l) and not frames_on(l)
                    and not re.search(r"(payload|body)\s*[=:]", l)]
@@ -461,6 +468,8 @@ def match_file(path: str) -> str | None:
 
 
 def is_code(path: str) -> bool:
+    if re.search(r"(^|/)requirements[\w.-]*\.txt$", path):
+        return True  # library versions decide what the code does
     return not path.startswith(("changes/", "tests/", "docs/", ".sdlc/")) and not path.endswith((".md", ".txt", ".lock"))
 
 
@@ -722,7 +731,9 @@ def find_cause(inc: Incident, days: int) -> dict:
         top = ready[0]
         lead = top.score - max((c.score for c in suspects if c is not top), default=0)
         if top.score >= ENOUGH and lead >= LEAD:
-            named, confidence = top, "high" if top.score >= SURE and lead >= SURE_LEAD else "medium"
+            # High needs two kinds of proof: the place it failed, and a name from the error.
+            both = NAMES & top.points.keys() and (DIRECT - NAMES) & top.points.keys()
+            named, confidence = top, "high" if both and top.score >= SURE and lead >= SURE_LEAD else "medium"
         elif top.score >= ENOUGH:
             notes.append("Two or more commits fit about equally well.")
     if not named and not suspects:
@@ -753,14 +764,15 @@ def literal(value: object) -> bool:
     return value is None or isinstance(value, (str, int, bool))
 
 
-def find_payload(inc: Incident) -> object:
-    for text in inc.lines:
+def find_payload(inc: Incident) -> tuple[object, int]:
+    """A logged JSON input and its line, or (None, 0)."""
+    for i, text in enumerate(inc.lines, 1):
         if m := re.search(r"\b(?:payload|body|input|event|args|params)\b[\"']?\s*[=:]\s*(?=[{\[])", text):
             with contextlib.suppress(ValueError, RecursionError):
                 value, _ = json.JSONDecoder().raw_decode(text[m.end():])
                 if literal(value) and len(repr(value)) < 4000:
-                    return value
-    return None
+                    return value, i
+    return None, 0
 
 
 def draft_test(inc: Incident, rev: str | None) -> dict | None:
@@ -807,13 +819,13 @@ def draft_test(inc: Incident, rev: str | None) -> dict | None:
                         if literal(args) and literal(kwargs):
                             return result(by_name[name], args, kwargs, f"the call on line {frame.at + 1}")
     # 2. A logged payload, given to the outermost function that takes one thing.
-    payload = find_payload(inc)
+    payload, at = find_payload(inc)
     if payload is not None:
         for target in reversed(targets):
             if len(target[2]) == 1:
-                return result(target, [payload], {}, "the payload in the log")
+                return result(target, [payload], {}, f"the payload on line {at}")
             if isinstance(payload, dict) and target[2] and set(target[2]) <= payload.keys():
-                return result(target, [], {k: payload[k] for k in target[2]}, "the payload in the log")
+                return result(target, [], {k: payload[k] for k in target[2]}, f"the payload on line {at}")
     # 3. The bad value, when the error quotes it and the failing function takes one thing.
     inner = targets[0]
     if len(inner[2]) == 1 and inner[0] is ours[0]:
@@ -874,7 +886,7 @@ def fingerprint(inc: Incident) -> str:
 
 def entry_for(inc: Incident, cause: dict, masked: int) -> dict:
     ours = [f for f in inc.frames if f.file]
-    keep = {inc.error_at, *(i for i, _ in inc.who)}
+    keep = {inc.error_at, find_payload(inc)[1], *(i for i, _ in inc.who)}
     for f in inc.frames[:12]:
         keep |= {f.at, f.at + 1} if f.source else {f.at}
     if inc.frames and inc.kind != "alert":  # the whole trace, when it is short
@@ -1134,7 +1146,7 @@ ol.loop>li:not(:last-child)::after{content:"";position:absolute;top:28px;right:-
 ol.loop>li.hit{background:var(--hotbg);border-color:var(--hot)}
 .step{font-size:.85rem;color:var(--soft);margin:0}.hit .step{color:var(--hot)}
 .back{margin:0 12%;height:22px;border:2px solid var(--line);border-top:0;border-radius:0 0 12px 12px;position:relative}
-.back::before{content:"";position:absolute;left:-7px;top:0;width:9px;height:9px;border:solid var(--soft);border-width:2px 0 0 2px;transform:rotate(45deg)}
+.back::before{content:"";position:absolute;left:-6px;top:0;width:9px;height:9px;border:solid var(--soft);border-width:2px 0 0 2px;transform:rotate(45deg)}
 .backtext{text-align:center;color:var(--soft);font-size:.9rem;margin-top:6px}
 .none{border-style:dashed!important}
 .why{margin-top:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}

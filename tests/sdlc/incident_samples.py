@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -741,7 +742,8 @@ def score_case(case: Case, root: Path) -> dict:
 
 def score(cases: list[Case]) -> list[dict]:
     with tempfile.TemporaryDirectory() as tmp:
-        return [score_case(c, Path(tmp) / c.key) for c in cases]
+        with ThreadPoolExecutor(4) as pool:  # each case is its own repo and its own processes
+            return list(pool.map(lambda c: score_case(c, Path(tmp) / c.key), cases))
 
 
 def tally(rows: list[dict], key: str = "result") -> dict[str, int]:

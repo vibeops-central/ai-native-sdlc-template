@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>From incident to intent</title><style>
+:root{color-scheme:light dark;--bg:#f6f5f1;--card:#fffefb;--ink:#22252a;--soft:#5d636c;--line:#cfccc2;--hot:#a5371f;--hotbg:#fbece7;--go:#1d5f8a}
+@media(prefers-color-scheme:dark){:root{--bg:#17191c;--card:#202327;--ink:#e9e7e1;--soft:#a6abb3;--line:#41454c;--hot:#ff9d85;--hotbg:#382019;--go:#8cc7ee}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1120px;margin:0 auto;padding:32px 20px 48px}
+h1{font-size:1.6rem;line-height:1.25;margin:0 0 6px}
+h2{font-size:1.15rem;margin:0 0 4px;overflow-wrap:anywhere}
+h3{font-size:1rem;margin:2px 0 6px;overflow-wrap:anywhere}
+p{margin:0 0 8px}.soft{color:var(--soft)}
+section{margin-top:40px}
+ol.loop{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;position:relative}
+ol.loop>li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;position:relative;min-width:0;overflow-wrap:anywhere}
+ol.loop>li:not(:last-child)::after{content:"";position:absolute;top:28px;right:-21px;width:9px;height:9px;border:solid var(--soft);border-width:2px 2px 0 0;transform:rotate(45deg)}
+ol.loop>li.hit{background:var(--hotbg);border-color:var(--hot)}
+.step{font-size:.85rem;color:var(--soft);margin:0}.hit .step{color:var(--hot)}
+.back{margin:0 12%;height:22px;border:2px solid var(--line);border-top:0;border-radius:0 0 12px 12px;position:relative}
+.back::before{content:"";position:absolute;left:-6px;top:0;width:9px;height:9px;border:solid var(--soft);border-width:2px 0 0 2px;transform:rotate(45deg)}
+.backtext{text-align:center;color:var(--soft);font-size:.9rem;margin-top:6px}
+.none{border-style:dashed!important}
+.why{margin-top:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.why ul{margin:0;padding-left:20px}.why li{margin-bottom:4px;overflow-wrap:anywhere}
+code{font:.9em ui-monospace,monospace}
+pre{margin:0;padding:12px;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow-x:auto;font:13px/1.5 ui-monospace,monospace}
+@media(max-width:800px){ol.loop,.why{grid-template-columns:minmax(0,1fr)}ol.loop{gap:26px}
+ol.loop>li:not(:last-child)::after{top:auto;bottom:-17px;right:50%;transform:rotate(135deg)}
+.back{display:none}.backtext{margin-top:12px}}
+</style></head><body><main><h1>From incident to intent</h1><p class="soft">Which change went out, what broke, and the change that starts from it. 2 incidents on record. All of it is made up.</p><section><h2>0006-incident-invoice-total</h2><ol class="loop"><li><p class="step">1. Change</p><h3>0005-discounts</h3><p>Take the discount off invoices</p></li><li><p class="step">2. Merge</p><h3>20 Nov 2026, 08:00 UTC</h3><p><code>52a063c91</code> brought in <code>991285f2e</code></p></li><li class="hit"><p class="step">3. Incident</p><h3>KeyError: &#x27;discount&#x27;</h3><p>20 Nov 2026, 10:00 UTC. 2 reports.</p></li><li><p class="step">4. Next intent</p><h3>0006-incident-invoice-total</h3><p>Status: draft. A person still has to confirm it. It reproduces the incident: it fails with KeyError.</p></li></ol><div class="back"></div><p class="backtext">The next change starts from this evidence, then goes round again.</p><div class="why"><div><h3>Likely cause, high confidence</h3><ul><li>It last changed line 12 of <code>src/shop/invoice.py</code>, where it failed.</li><li>It added a line with <code>discount</code> in <code>src/shop/invoice.py</code>, a name in the error.</li><li>It went live 2 hours before the incident.</li><li>It changed <code>src/shop/invoice.py</code>, which is in the trace.</li></ul></div><div><h3>Exact lines, masked</h3><pre tabindex="0">   2 | 2026-11-20T09:59:00Z INFO  web payload={&quot;id&quot;: 7, &quot;amount&quot;: 120.0, &quot;currency&quot;: &quot;ZAR&quot;, &quot;email&quot;: &quot;[masked email 1]&quot;}
+   3 | 2026-11-20T10:00:00Z ERROR web request failed
+   5 |   File &quot;/usr/lib/python3/site-packages/web/app.py&quot;, line 88, in handle
+   6 |     return view(request)
+   7 |   File &quot;/srv/app/src/shop/invoice.py&quot;, line 12, in invoice_total
+   8 |     return round(total * (1 - order[&quot;discount&quot;] / 100), 2)
+   9 |                               ~~~~~^^^^^^^^^^^^
+  10 | KeyError: &#x27;discount&#x27;
+  11 | 2026-11-20T10:00:30Z WARN  web 41 customers affected so far</pre></div></div></section><section><h2>0007-incident-charge</h2><ol class="loop"><li class="none"><p class="step">1. Change</p><h3>Can't tell</h3><p>No commit has enough evidence against it.</p></li><li class="none"><p class="step">2. Merge</p><h3>Can't tell</h3><p>5 code commits looked at.</p></li><li class="hit"><p class="step">3. Incident</p><h3>urllib.error.URLError: &lt;urlopen error [Errno 111] Connection refused&gt;</h3><p>20 Nov 2026, 10:00 UTC. 1 report.</p></li><li><p class="step">4. Next intent</p><h3>0007-incident-charge</h3><p>Status: draft. A person still has to confirm it. No regression test yet.</p></li></ol><div class="back"></div><p class="backtext">The next change starts from this evidence, then goes round again.</p><div class="why"><div><h3>Why it can&#x27;t tell</h3><ul><li>The failing line itself (line 12 of <code>src/shop/payments.py</code>) is older than the 14 days looked at: <code>e74b9ea06</code>, 23 Jul 2026.</li><li>None of the 5 code commits that went live in the 14 days before touches the failing code or a name in the error.</li><li>The error is about the network, the disk, memory or another service, so look there first.</li></ul></div><div><h3>Exact lines, masked</h3><pre tabindex="0">   1 | 2026-11-20T10:00:00Z ERROR web payment failed
+   3 |   File &quot;/srv/app/src/shop/payments.py&quot;, line 12, in charge
+   4 |     with urllib.request.urlopen(request, timeout=timeout) as reply:
+   5 | urllib.error.URLError: &lt;urlopen error [Errno 111] Connection refused&gt;</pre></div></div></section></main></body></html>
