@@ -350,6 +350,21 @@ def other_target():
         return lab.verify(base="main")
 
 
+@attack("Push a tag named like the main branch, with its own key listed", STOPPED,
+        "git would read the tag. If a name fits two things, the check refuses to run.", "cannot check")
+def tag_named_like_main():
+    with Lab() as lab:
+        lab.git("update-ref", "refs/remotes/origin/main", "main")
+        lab.git("switch", "-q", "-c", "side", "main")
+        lab.write(SIGNERS, lab.agent.signer_line("ada"))
+        lab.commit("my own approver")
+        lab.git("tag", "origin/main")
+        lab.git("switch", "-q", "work")
+        lab.git("merge", "-q", "-m", "merge", "side")
+        lab.sign(lab.agent, base="side")
+        return lab.verify(base="origin/main")
+
+
 @attack("Make git lie about a file with `git replace`", STOPPED, "Replace refs are ignored.", "stale")
 def git_replace():
     with approved() as lab:

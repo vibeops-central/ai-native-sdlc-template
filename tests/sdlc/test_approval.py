@@ -252,6 +252,14 @@ def test_exit_codes(lab, tmp_path):
     assert code == 2 and "shallow" in out
 
 
+def test_a_tag_cannot_stand_in_for_main_and_the_full_name_still_works(lab):
+    lab.sign()
+    lab.git("tag", "main", "work")
+    code, out = run(lab, "verify", "--base", "main")
+    assert code == 2 and "refs/tags/main" in out and "refs/heads/main" in out
+    assert run(lab, "verify", "--base", "refs/heads/main")[0] == 0
+
+
 # --- the person's side ------------------------------------------------------------------------------
 
 @pytest.fixture

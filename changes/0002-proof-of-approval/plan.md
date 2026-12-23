@@ -43,9 +43,10 @@ still a draft, so `gate.py pr-check` fails on this branch, as it should.
          - uses: actions/checkout@v4
            with: { ref: main, fetch-depth: 0, persist-credentials: false }
          - run: git fetch --no-tags origin "refs/pull/$PR/head"
-         - run: python3 -I scripts/approval.py verify --base origin/main --head "$HEAD"
+         - run: python3 -I scripts/approval.py verify --base refs/remotes/origin/main --head "$HEAD"
    ```
-   Always run `verify` without a change name in CI, so that it checks the whole pull request.
+   Give the full name of main, as above. The checkout also fetches tags, and git reads a tag called
+   `origin/main` before the branch. Always run `verify` without a change name in CI, so that it checks the whole pull request.
 2. **Branch protection on main.** Require the `approval` check, with GitHub Actions as its
    only accepted source. Require branches to be up to date. No bypass, for admins too.
 3. **CODEOWNERS.** Give `/.sdlc/`, `/.github/` and `/scripts/` an owner, and require that review. A pull

@@ -301,6 +301,13 @@ class Repo:
         return self.raw(*args).decode("utf-8", "surrogateescape").strip()
 
     def commit(self, ref: str) -> str:
+        # git prefers a tag to a branch of the same name, and pushing a tag needs no approval.
+        # So a tag called origin/main could stand in for main and bring its own approvers.
+        places = [f"refs/{kind}{ref}" for kind in ("", "tags/", "heads/", "remotes/")]
+        found = [name for name in self.text("for-each-ref", "--format=%(refname)", *places).split("\n") if name in places]
+        if len(found) > 1:
+            raise CannotCheck(f"{visible(ref)} could mean {visible(' or '.join(found))}. "
+                              "Delete the one that should not be there, or give the full name.")
         return self.text("rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
 
     def tree(self, commit: str) -> dict[str, tuple[str, str]]:
