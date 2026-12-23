@@ -23,7 +23,11 @@ Risk: higher
 6. By default only hardware keys count, and only if the key reports a touch. Main can also
    allow ordinary keys with `# policy: passphrase-keys-ok`. The result then says that it does
    not show a person was there.
-7. It reads git commits only. It never runs or trusts anything from the pull request.
+7. An approval is refused when the pull request's own history shows a newer real one for the same
+   change, by the signed times, or when main lists it in `.sdlc/withdrawn_approvals`. Every pass says
+   that a newer approval removed by rewriting the branch can't be seen.
+8. `.claude/` counts as rule files in any folder, and so do `CLAUDE.local.md` and `.mcp.json`.
+9. It reads git commits only. It never runs or trusts anything from the pull request.
 
 ## Edge cases
 - The code changes after approval: still approved. Only the intent, spec and tests are covered.
@@ -33,6 +37,10 @@ Risk: higher
   rule file, the intent, the spec or the approval: tampered.
 - The name given for main fits a branch and also a tag: exit code 2.
 - An old approval comes back after a newer one was merged: stale.
+- An old approval comes back in an open pull request: stale if the newer one is anywhere in the
+  branch's history or main withdrew the old one. Otherwise it passes.
+- Two real approvals of one change have the same signed second: stale, sign again.
+- A line in `.sdlc/withdrawn_approvals` on main can't be read: exit code 2.
 - An approved change is deleted: needs another change whose approval lists the deletion.
 - A shallow clone, an unknown branch or more than one merge base: exit code 2.
 - No usable line in `.sdlc/allowed_signers` on main: fails, and says that nobody can approve yet.
@@ -60,6 +68,8 @@ Each one maps to a test in `tests/acceptance/0002-proof-of-approval/`.
   Proposal: keep that, and stop using `done`, or sign once more.
 - **Second human for higher risk.** `request` reminds the person, but verify does not compare
   the signer with the owner. In a repo with one person that rule can't be met.
+- **Withdrawing approvals.** Should every second approval need a line on main? It is the only thing
+  that stops an older one from coming back after the branch is rewritten, and it costs a pull request.
 - **The acceptance tests use `docs/examples/proof-of-approval/lab.py`**, which their own
   approval would not cover. Move it into the acceptance folder if this change goes ahead?
 - **The template ships its `changes/` folder.** `tests/sdlc/test_template.py` expects only

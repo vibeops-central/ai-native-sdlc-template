@@ -87,6 +87,81 @@ def test_approving_again_after_an_edit_passes(lab):
     assert lab.verify()["ok"]
 
 
+def two(lab):
+    lab.sign()
+    old = {p: lab.read(p) for p in (SPEC, RECORD, SIG)}
+    lab.edit(SPEC, "## Edge cases", "## Edge cases\n- One more.")
+    lab.commit()
+    return old
+
+
+def put(lab, files):
+    for path, text in files.items():
+        lab.write(path, text)
+    lab.commit()
+
+
+def test_the_verdict_says_how_far_it_can_see(lab):
+    two(lab)
+    lab.sign()
+    message = only(lab.verify())["message"]
+    assert "newest of 2 approvals in this branch" in message
+    code, out = run(lab, "verify", "--base", "main")
+    assert code == 0 and "can't show an approval that was taken out of the branch" in out
+
+
+def test_an_older_approval_can_be_given_again(lab):
+    """Ada changes her mind back. She signs the old text once more, and that is the newest."""
+    old = two(lab)
+    lab.sign()
+    put(lab, {SPEC: old[SPEC]})
+    lab.sign()
+    assert lab.verify()["ok"]
+
+
+def test_a_newer_approval_is_found_however_the_branch_hides_it(lab):
+    old = two(lab)
+    lab.git("branch", "side")
+    lab.git("switch", "-q", "side")
+    lab.sign()
+    lab.git("switch", "-q", "work")
+    put(lab, old)
+    lab.git("merge", "-q", "-s", "ours", "-m", "keep ours", "side")
+    assert lab.read(SPEC) == old[SPEC]
+    verdict = only(lab.verify())
+    assert verdict["kind"] == "stale" and "approved this change again" in verdict["message"]
+
+
+def test_a_newer_approval_that_nobody_listed_signed_changes_nothing(lab):
+    old = two(lab)
+    lab.sign(key=lab.agent)
+    put(lab, old)
+    assert lab.verify()["ok"], "or an agent could block a real approval with a fake one"
+
+
+def test_two_approvals_of_one_moment_need_a_new_signature(lab):
+    old = two(lab)
+    lab.sign(at=re.search("approved-at: (.*)", old[RECORD])[1])
+    assert "at the same moment" in only(lab.verify())["message"]
+    lab.sign()
+    assert lab.verify()["ok"]
+
+
+def test_a_withdrawn_approval_never_counts_and_only_main_can_withdraw(lab):
+    lab.sign()
+    digest = approval.sha(lab.read(RECORD).encode())
+    lab.write(approval.WITHDRAWN, digest + "\n")
+    lab.commit()
+    assert only(lab.verify())["message"].count("not shown these rule-file edits")
+    lab.git("reset", "-q", "--hard", "HEAD~1")
+    lab.git("switch", "-q", "main")
+    lab.write(approval.WITHDRAWN, f"# replaced approvals\n{digest}  0001-greet, ada\n")
+    lab.commit()
+    lab.git("switch", "-q", "work")
+    verdict = only(lab.verify())
+    assert verdict["kind"] == "stale" and "withdrawn on main" in verdict["message"]
+
+
 def test_merged_approval_still_counts_when_only_the_plan_changes(lab):
     lab.sign()
     lab.merge()
@@ -318,6 +393,15 @@ def test_sign_shows_the_text_asks_and_writes_an_approval_that_verifies(lab, sign
     assert "raises `ValueError`" in out and "type the change's full name" in out
     lab.commit()
     assert lab.verify()["ok"]
+
+
+def test_sign_says_how_to_withdraw_the_approval_it_replaces(lab, signing):
+    lab.sign()
+    first = approval.sha(lab.read(RECORD).encode())
+    lab.edit(SPEC, "## Edge cases", "## Edge cases\n- One more.")
+    lab.commit()
+    code, out = signing()
+    assert code == 0 and first in out.split(approval.WITHDRAWN)[1]
 
 
 def test_sign_stops_unless_the_person_types_the_name(lab, signing):

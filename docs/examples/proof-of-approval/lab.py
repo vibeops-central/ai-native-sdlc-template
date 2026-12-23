@@ -8,7 +8,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -96,7 +95,7 @@ class Lab:
         This is what `approval.py sign` writes. Attacks use it with other keys and fields.
         """
         view = approval.View(approval.Repo(self.folder), base, "HEAD")
-        record = approval.Record(view.repo_id, change, name, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        record = approval.Record(view.repo_id, change, name, approval.next_time(view, change),
                                  view.previous(change), view.covered(change), view.protected_edits())
         for field, value in fields.items():
             setattr(record, field, value)

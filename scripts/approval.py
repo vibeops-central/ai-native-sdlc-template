@@ -21,6 +21,9 @@ By default only hardware keys count (key types that start with "sk-"), because o
 record that somebody touched them. The line "# policy: passphrase-keys-ok" also lets plain
 ssh-ed25519 keys count. That is weaker: anything that can use the key can approve.
 
+Main can also list approvals that no longer count in .sdlc/withdrawn_approvals. Without that, a newer
+approval that was removed by rewriting the branch can't be seen, and an older one passes.
+
 Everything is read from git commits, not from the working folder, and nothing from the pull
 request is ever run. In CI, run main's copy of this file, never the pull request's copy.
 It can't help if an agent can use the person's key, or can push to main.
@@ -47,6 +50,7 @@ from pathlib import Path
 
 NAMESPACE = "sdlc-approval"
 SIGNERS = ".sdlc/allowed_signers"
+WITHDRAWN = ".sdlc/withdrawn_approvals"  # on main: approvals that no longer count, one sha256 a line
 RECORD, SIGNATURE = "approval.txt", "approval.txt.sig"
 SOFT_KEYS_OK = "# policy: passphrase-keys-ok"
 CHANGES, TESTS = "changes/", "tests/acceptance/"
@@ -57,7 +61,7 @@ MAX_SIZE = 64 * 1024  # an approval record or signature is never this big
 
 # Files that decide who may approve, or what agents and gates do. gate.py calls most of these
 # "rule files". A pull request may change them only if the person was shown that and signed it.
-PROTECTED_FILES = {"review.md", "sdlc.toml", SIGNERS}
+PROTECTED_FILES = {"review.md", "sdlc.toml", SIGNERS, WITHDRAWN}
 PROTECTED_ANYWHERE = {"agents.md", "claude.md", "claude.local.md", ".mcp.json", ".gitattributes"}  # these work in any folder
 PROTECTED_DIRS_ANYWHERE = (".claude/",)  # and so do these: Claude Code also reads src/.claude/
 PROTECTED_DIRS = (".claude/", ".github/", "scripts/", "docs/templates/", "evals/")
@@ -429,6 +433,23 @@ class View:
         # Ties an approval to this repo: the first commit on main.
         self.repo_id = repo.text("rev-list", "--first-parent", "--max-parents=0", self.base_id)
         self.signers, self.soft_ok = self._signers()
+        self.withdrawn = self._withdrawn()
+
+    def _withdrawn(self) -> set[str]:
+        """Approvals a person took back, from base. A line that can't be read stops everything,
+        or a typing mistake would quietly leave an approval standing."""
+        try:
+            data = self.repo.file(self.base, WITHDRAWN)
+        except Problem as e:
+            raise CannotCheck(f"on main, {e}") from None
+        found = set()
+        for number, line in enumerate((data or b"").decode("utf-8", "replace").split("\n"), 1):
+            line = line.strip(" \t\r")
+            if line and not line.startswith("#"):
+                if not (m := re.match(r"([0-9a-f]{64})(?: |$)", line)):
+                    raise CannotCheck(f"line {number} of {WITHDRAWN} on main is not a sha256")
+                found.add(m.group(1))
+        return found
 
     def _signers(self) -> tuple[dict[bytes, dict], bool]:
         """Who may approve, from base. Lines this script does not fully understand don't count."""
@@ -599,6 +620,54 @@ def check_signature(view: View, data: bytes, armored: bytes) -> tuple[Record, st
     return record, "ordinary key: shows the key was used, NOT that a person was there"
 
 
+def approvals_in_branch(view: View, change: str) -> dict[bytes, Record]:
+    """Every real approval of this change in the pull request's own commits, whatever became of it.
+
+    This finds a newer approval that a later commit put back to an older one. It can't find one
+    that was removed by rewriting the branch: git then has no trace of it, and nor does this."""
+    folder, found = f"{CHANGES}{change}/", {}
+    commits = view.repo.text("rev-list", "--full-history", view.head_id, f"^{view.base_id}", "--",
+                             folder + RECORD, folder + SIGNATURE).split()
+    for commit in [view.head_id, *commits]:
+        tree = view.repo.tree(commit)
+        try:
+            data, armored = (view.repo.file(tree, folder + n) for n in (RECORD, SIGNATURE))
+            if data is None or armored is None or data in found or sha(data) in view.withdrawn:
+                continue
+            record, _ = check_signature(view, data, armored)
+        except Problem:
+            continue  # not a real approval, so it says nothing about the real ones
+        if (record.repo, record.change) == (view.repo_id, change):
+            found[data] = record
+    return found
+
+
+def next_time(view: View, change: str) -> str:
+    """The time for a new approval: now, or just after the newest one here if this clock is behind."""
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    for record in approvals_in_branch(view, change).values():
+        now = max(now, datetime.strptime(record.at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) + timedelta(seconds=1))
+    return now.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def check_newest(view: View, data: bytes, record: Record) -> int:
+    """Refuse an approval when the branch itself shows a later one. Returns how many it shows.
+
+    The times are inside the signatures, so only an approver's own computer can have set them."""
+    seen = approvals_in_branch(view, record.change)
+    others = [r for d, r in seen.items() if d != data]
+    if newer := max((r for r in others if r.at > record.at), key=lambda r: r.at, default=None):
+        raise Problem("stale", f"{record.approver} approved this on {when(record)}, but {newer.approver} approved this change "
+                      f"again on {when(newer)}. An older approval can't be brought back.")
+    if any(r.at == record.at for r in others):
+        raise Problem("stale", "this branch holds two approvals signed at the same moment, so nobody can tell which is newer. Sign again.")
+    return len(others) + 1
+
+
+def when(record: Record) -> str:
+    return f"{record.at[:10]} at {record.at[11:19]} UTC"
+
+
 def verify_change(view: View, change: str) -> Verdict:
     verdict = Verdict(change, False, "", "")
     try:
@@ -622,21 +691,26 @@ def verify_change(view: View, change: str) -> Verdict:
             raise Problem("forged", f"{who}in another repo. This approval was copied here.")
         if record.change != change:
             raise Problem("forged", f"{who}it was {record.change}. This approval was copied here.")
+        if sha(data) in view.withdrawn:
+            raise Problem("stale", f"{who}that approval was withdrawn on main")
         if record.files != covered:
             raise Problem("stale", f"{who}not this text: {difference(record.files, covered)}")
-        on_base = view.repo.file(view.base, folder + RECORD)
-        if data != on_base:
+        seen = 1
+        if data != view.repo.file(view.base, folder + RECORD):
             if record.previous != view.previous(change):
                 raise Problem("stale", f"{who}main has a different approval of this change since then. "
                               "An older approval can't be brought back.")
             edits = view.protected_edits()
             if record.also != edits:
                 raise Problem("stale", f"{who}was not shown these rule-file edits: {difference(record.also, edits)}")
+            seen = check_newest(view, data, record)
     except Problem as e:
         verdict.kind, verdict.message = e.kind, str(e)
         return verdict
     verdict.ok, verdict.kind = True, "approved"
     verdict.message = f"{record.approver} approved exactly this text on {record.at[:10]} ({verdict.proof})"
+    if seen > 1:
+        verdict.message += f". It is the newest of {seen} approvals in this branch"
     return verdict
 
 
@@ -680,6 +754,9 @@ def cmd_verify(view: View, args) -> int:
         print(f"{'PASS' if v.ok else 'FAIL'}  {v.change}  {v.kind.upper()}: {visible(v.message)}")
     if not verdicts:
         print("PASS  nothing to approve: no change folder and no rule file is touched.")
+    if any(v.ok for v in verdicts):
+        print(f"\nThis can't show an approval that was taken out of the branch by rewriting it. To make sure that an\n"
+              f"older approval can't come back, list it in {WITHDRAWN} on main.")
     print(f"\nWho may approve was read from main ({view.base_id[:10]}), not from the pull request ({view.head_id[:10]}).")
     return 0 if ok else 1
 
@@ -854,7 +931,7 @@ def cmd_sign(view: View, args) -> int:
         return 1
 
     record = Record(view.repo_id, change, args.approver,
-                    datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    next_time(view, change),
                     view.previous(change), covered, edits)
     # No ssh-agent: an agent that is already unlocked would sign without asking the person.
     env = {k: v for k, v in os.environ.items() if k != "SSH_AUTH_SOCK"}
@@ -879,6 +956,10 @@ def cmd_sign(view: View, args) -> int:
     write_new(folder / RECORD, record.render())
     write_new(folder / SIGNATURE, armored)
     print(f"Signed. Commit changes/{change}/{RECORD} and {SIGNATURE}, then push.")
+    if older := approvals_in_branch(view, change):
+        print(f"\nThis replaces {len(older)} earlier approval{'s' if len(older) > 1 else ''} in this branch. Whoever can rewrite the branch can "
+              f"bring\nan earlier one back, and then it counts again. To rule that out, add to {WITHDRAWN} on main:\n")
+        print("\n".join(f"{sha(data)}  {change}, {r.approver}, {r.at}" for data, r in older.items()))
     return 0
 
 

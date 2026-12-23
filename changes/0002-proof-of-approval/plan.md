@@ -52,7 +52,7 @@ still a draft, so `gate.py pr-check` fails on this branch, as it should.
 3. **CODEOWNERS.** Give `/.sdlc/`, `/.github/` and `/scripts/` an owner, and require that review. A pull
    request can add its own job called `approval`, and only a person looking at `.github/`
    catches that.
-4. **`gate.py`.** Add `.sdlc/allowed_signers` to the rule files. `pr-check` has the same weakness
+4. **`gate.py`.** Add `.sdlc/allowed_signers`, `.sdlc/withdrawn_approvals` and nested `.claude/` folders to the rule files. `pr-check` has the same weakness
    as the old approval: CI runs the pull request's copy of it. Run main's copy.
 5. **The hook.** Block `approval.py sign` and `ssh-keygen -Y sign` for the agent. This is a
    courtesy, not a defence.
@@ -67,4 +67,5 @@ merges that one by hand, after reading the key's fingerprint off their own devic
   tested against OpenSSH's own signatures, but nobody else has reviewed them. If they are wrong, a
   forgery passes.
 - People may sign without reading. A signature shows that somebody agreed, not that they thought about it.
+- An older approval can come back if the branch is rewritten and nobody withdrew it on main.
 - Any edit means signing again. If that gets annoying, people will ask for a way around it.

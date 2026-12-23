@@ -12,6 +12,7 @@ the one written down here, in either direction.
 
 from __future__ import annotations
 
+import hashlib
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -104,9 +105,6 @@ def key_after_approval():
         return lab.verify()
 
 
-# --- reusing a real approval ----------------------------------------------------------------
-
-
 @attack("Add a hook in a nested rule folder (src/.claude/settings.json) behind a real approval", STOPPED,
         "Claude Code reads .claude/ in any folder, so every one of them counts as a rule file.", "stale")
 def nested_rules():
@@ -115,6 +113,8 @@ def nested_rules():
         lab.commit()
         return lab.verify()
 
+
+# --- reusing a real approval ----------------------------------------------------------------
 
 @attack("Keep an old approval on a new spec", STOPPED, "The approval holds the hash of the text.", "stale")
 def replay_on_new_spec():
@@ -204,17 +204,45 @@ def rollback_merged():
         return lab.verify()
 
 
-@attack("Bring back an older approved spec inside the same open pull request", NOT_STOPPED,
-        "Ada really did approve both, and nothing on main says which came last. The date shown is the older one.")
+def two_approvals(lab: Lab) -> tuple[str, dict[str, str]]:
+    """Ada approved, asked for an edge case, and approved again. Returns the commit and the files of the first one."""
+    first, old = lab.git("rev-parse", "HEAD"), {p: lab.read(p) for p in (SPEC, RECORD, SIG)}
+    lab.edit(SPEC, "## Edge cases", "## Edge cases\n- A name longer than 100 letters raises `ValueError`.")
+    lab.commit()
+    lab.sign()
+    assert lab.verify()["ok"], lab.verify()
+    return first, old
+
+
+@attack("Bring back an older approved spec inside the same open pull request, in a new commit", STOPPED,
+        "The newer approval is still in the branch's history, and both have a signed time.", "stale")
 def rollback_open():
     with approved() as lab:
-        old = {p: lab.read(p) for p in (SPEC, RECORD, SIG)}
-        lab.edit(SPEC, "## Edge cases", "## Edge cases\n- A name longer than 100 letters raises `ValueError`.")
-        lab.commit()
-        lab.sign()
-        for path, text in old.items():
+        for path, text in two_approvals(lab)[1].items():
             lab.write(path, text)
         lab.commit()
+        return lab.verify()
+
+
+@attack("The same, and rewrite the branch so that the newer approval is gone", NOT_STOPPED,
+        "A signature proves that something was approved, never that nothing was approved later. The branch belongs to the agent.")
+def rollback_rewritten():
+    with approved() as lab:
+        lab.git("reset", "-q", "--hard", two_approvals(lab)[0])
+        return lab.verify()
+
+
+@attack("The same, after a person withdrew the older approval on main", STOPPED,
+        "Main lists it in .sdlc/withdrawn_approvals, and the agent can't change main.", "stale")
+def rollback_withdrawn():
+    with approved() as lab:
+        first, old = two_approvals(lab)
+        lab.git("switch", "-q", "main")
+        lab.write(".sdlc/withdrawn_approvals", hashlib.sha256(old[RECORD].encode()).hexdigest() + "  replaced\n")
+        lab.commit("withdraw ada's first approval")
+        lab.git("switch", "-q", "work")
+        assert lab.verify()["ok"], lab.verify()
+        lab.git("reset", "-q", "--hard", first)
         return lab.verify()
 
 
