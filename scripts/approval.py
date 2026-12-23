@@ -431,8 +431,10 @@ class View:
         except Problem as e:
             raise CannotCheck(f"on main, {e}") from None
         signers, soft_ok = {}, False
-        for line in (data or b"").decode("utf-8", "replace").splitlines():
-            line = line.strip()
+        for line in (data or b"").decode("utf-8", "replace").split("\n"):
+            # Only a real line break ends a line, as in ssh-keygen. splitlines() also breaks at
+            # characters that a person reading the file does not see, inside a comment for example.
+            line = line.strip(" \t\r")
             soft_ok = soft_ok or line == SOFT_KEYS_OK
             m = re.fullmatch(r"([a-z0-9][a-z0-9._@-]*)(?: (\S+))? ((?:sk-)?(?:ssh|ecdsa)-\S+) ([A-Za-z0-9+/=]+)(?: .*)?", line)
             if not m:

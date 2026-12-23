@@ -219,6 +219,19 @@ def test_only_lines_main_really_grants_count(lab, line, says):
     assert not verdict["ok"] and says in verdict["message"]
 
 
+@pytest.mark.parametrize("gap", ["\u2028", "\x0b", "\x0c", "\x1c", "\x85", "\r"])
+def test_a_comment_on_main_cannot_hide_an_approver_or_the_policy(gap):
+    with Lab(hardware=False) as lab:
+        ada, policy = lab.ada.signer_line("ada"), approval.SOFT_KEYS_OK
+        set_signers(lab, f"{policy}\n# left in May{gap}{lab.agent.signer_line('mallory')}{ada}")
+        lab.sign(lab.agent, name="mallory")
+        assert not lab.verify()["ok"]
+        lab.sign()
+        assert lab.verify()["ok"]
+        set_signers(lab, f"# never use this:{gap}{policy}\n{ada}")
+        assert not lab.verify()["ok"]
+
+
 def test_pin_or_fingerprint_is_reported(lab):
     rest = " ".join(lab.ada.signer_line("ada").split()[-2:])
     set_signers(lab, f"ada verify-required {rest}\n")
