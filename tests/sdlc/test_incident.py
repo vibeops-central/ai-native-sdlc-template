@@ -173,6 +173,15 @@ def test_odd_input_is_no_crash(shop, text):
     assert result["cause"]["commit"] is None
 
 
+@pytest.mark.parametrize("last, error, message", [
+    ("http.client.RemoteDisconnected: Remote end closed", "http.client.RemoteDisconnected", "Remote end closed"),
+    ("shop.models.Order.DoesNotExist: no order 7", "shop.models.Order.DoesNotExist", "no order 7"), ("StopIteration", "StopIteration", ""),
+])
+def test_reads_an_exception_whatever_it_is_called(last, error, message):
+    inc = parse('Traceback (most recent call last):\n  File "/srv/a/b.py", line 3, in f\n    g()\n    ~^^\n' + last)
+    assert (inc.error, inc.message) == (error, message)
+
+
 # --- hostile text -----------------------------------------------------------------------
 
 HOSTILE = [

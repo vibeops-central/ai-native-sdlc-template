@@ -358,6 +358,10 @@ def read_traces(lines: list[str]) -> list[dict]:
                 if (m := ERROR.search(lines[n])) and "^" not in lines[n]:
                     error = (m[1], m[2] or "", n + 1)
                     break
+            # Not every exception ends in Error. The first line that is not indented names it.
+            tail = next((n for n in range(last + 1, min(last + 8, len(lines))) if lines[n][:1].strip()), None)
+            if not error and tail and (m := re.fullmatch(r"([A-Za-z_][\w.]{0,120})(?::\s(.*))?", lines[tail].rstrip())):
+                error = (m[1], m[2] or "", tail + 1)
         else:
             for n in range(start, max(start - 6, -1), -1):
                 if m := ERROR.search(lines[n]):
