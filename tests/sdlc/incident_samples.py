@@ -545,6 +545,139 @@ FIRST_SET = [
 ]
 
 
+# --- ten harder incidents, written after the rules were frozen ---------------------------
+
+def honest_decoy(s):
+    routine(s, "weekly", "cart", "note")
+    sha = s.change("text-amounts", "Keep amounts as written", lambda: s.swap(
+        "src/shop/orders.py", '"amount": order["amount"],', '"amount": str(order["amount"]),'), timedelta(hours=50))
+    s.change("cents", "Round to three places", lambda: s.swap(
+        "src/shop/invoice.py", "rates.get_rate(code), 2)", "rates.get_rate(code), 3)"), timedelta(hours=1))
+    order = {"id": 81, "amount": 99.5, "currency": "USD"}
+    trace = s.run(f"from shop.invoice import make_invoice\nmake_invoice({order!r})")
+    return sha, "text.log", log(trace, f"{at(-1)} INFO  web payload={json.dumps(order)}")
+
+
+def old_bug(s):
+    routine(s, "weekly", "cart", "note", "pound", "count")
+    trace = s.run("from shop.reports import daily_report\ndaily_report([{'amount': None}])")
+    return None, "none.log", log(trace)
+
+
+def reverted_fix(s):
+    old = "    clean = text.strip()"
+    new = '    clean = (text or "0").strip()'
+    routine(s, "weekly", "cart")
+    s.change("empty-amounts", "Read an empty amount as zero", lambda: s.swap(
+        "src/shop/reports.py", old, new), timedelta(days=5))
+    sha = s.change("revert-empty", "Revert: read an empty amount as zero", lambda: s.swap(
+        "src/shop/reports.py", new, old), timedelta(hours=3))
+    trace = s.run("from shop.reports import daily_report\ndaily_report([{'amount': None}])")
+    return sha, "none-again.log", log(trace)
+
+
+def slow_page(s):
+    routine(s, "weekly", "cart", "note", "pound")
+    sha = s.change("per-row", "Look up each amount on its own", lambda: s.swap(
+        "src/shop/store.py", "    return db.execute(query, (customer,)).fetchall()",
+        "    ids = [row[0] for row in db.execute(query, (customer,))]\n"
+        '    return [db.execute("SELECT id, amount FROM orders WHERE id = ?", (i,)).fetchone() for i in ids]'),
+        timedelta(hours=6))
+    body = {"alert": "SlowPage", "service": "shop", "startsAt": at(), "summary": "p95 latency is 4.2 s, was 0.3 s"}
+    return sha, "slow.json", json.dumps(body) + "\n"
+
+
+def other_side(s):
+    s.change("api", "Serve the basket", lambda: s.write(
+        "web/api.js", "function basket(rows) {\n  return rows;\n}\n\nmodule.exports = { basket };\n"), timedelta(days=60))
+    routine(s, "weekly", "cart", "note", "pound")
+    sha = s.change("paged-basket", "Send the basket with a page count", lambda: s.swap(
+        "web/api.js", "  return rows;", "  return { rows, pages: 1 };"), timedelta(hours=5))
+    m = s.line_of("web/cart.js", "items.map(")
+    trace = ["TypeError: items.map is not a function", f"    at renderCart (/srv/app/web/cart.js:{m}:16)",
+             "    at main (/srv/app/node_modules/web/run.js:10:3)"]
+    return sha, "map.log", log(trace)
+
+
+def config_type(s):
+    s.change("page", "Page the reports", lambda: s.write(
+        "src/shop/paging.py", "from shop import settings\n\n\ndef first_page(rows):\n"
+        '    return rows[:settings.setting("page_size")]\n'), timedelta(days=60))
+    routine(s, "weekly", "cart", "note", "pound")
+    sha = s.change("quoted-config", "Quote the config values", lambda: s.swap(
+        "config/app.json", '"page_size": 50', '"page_size": "50"'), timedelta(hours=9))
+    trace = s.run("from shop.paging import first_page\nfirst_page([1, 2, 3])")
+    return sha, "page.log", log(trace)
+
+
+def library_bump(s):
+    s.change("pins", "Pin libraries", lambda: s.write(
+        "requirements.txt", "sheetkit==2.4\nwebkit-lite==1.1\n"), timedelta(days=60))
+    s.change("sheet", "Read sheets", lambda: s.write(
+        "src/shop/sheets.py", "import sheetkit\n\n\ndef read(path):\n    return sheetkit.open_book(path)\n"),
+        timedelta(days=59))
+    routine(s, "weekly", "cart", "note", "pound")
+    sha = s.change("bump", "Update libraries", lambda: s.swap(
+        "requirements.txt", "sheetkit==2.4", "sheetkit==3.0"), timedelta(hours=8))
+    trace = ["Traceback (most recent call last):", '  File "/srv/app/src/shop/sheets.py", line 5, in read',
+             "    return sheetkit.open_book(path)", "           ^^^^^^^^^^^^^^^^^^",
+             "AttributeError: module 'sheetkit' has no attribute 'open_book'"]
+    return sha, "sheet.log", log(trace)
+
+
+def straight_to_main(s):
+    s.change("basket", "A basket class", lambda: s.write(
+        "src/shop/basket.py", "class Basket:\n    def __init__(self, items):\n        self.items = items\n\n"
+        "    def count(self):\n        return sum(i[\"qty\"] for i in self.items)\n\n"
+        "    def label(self):\n        return f\"{self.count()} items\"\n"), timedelta(days=60))
+    routine(s, "weekly", "cart", "note", "pound")
+    s.swap("src/shop/basket.py", "        self.items = items", "        self.lines = items")
+    sha = s.commit("Rename items to lines", T0 - timedelta(hours=10))
+    trace = s.run("from shop.basket import Basket\nBasket([{'qty': 1}]).label()")
+    return sha, "basket-class.log", log(trace)
+
+
+def expired_certificate(s):
+    routine(s, "weekly", "cart", "note", "pound")
+    s.change("patience", "Wait a little longer for payments", lambda: s.swap(
+        "src/shop/payments.py", "with urllib.request.urlopen(request, timeout=timeout) as reply:",
+        "with urllib.request.urlopen(request, timeout=timeout + 5) as reply:"), timedelta(hours=6))
+    trace = s.run("import urllib.request, urllib.error\n"
+                  "def refuse(*a, **k):\n"
+                  "    raise urllib.error.URLError('[SSL: CERTIFICATE_VERIFY_FAILED] certificate has expired')\n"
+                  "urllib.request.urlopen = refuse\n"
+                  "from shop.payments import charge\ncharge({'id': 5, 'amount': 20.0})")
+    return None, "certificate.log", log(trace)
+
+
+def reported_late(s):
+    routine(s, "weekly", "cart", "note")
+    sha = s.change("tax-field", "Use the tax code on the order", lambda: s.swap(
+        "src/shop/invoice.py", "    vat = subtotal * 0.15",
+        '    vat = subtotal * {"standard": 0.15, "zero": 0}[order["tax"]]'), timedelta(days=3))
+    s.change("basket-shipping", "Add shipping to the basket", lambda: s.swap(
+        "src/shop/invoice.py", "    subtotal = orders.line_total(order)\n",
+        "    subtotal = orders.line_total(order)\n    subtotal += order.get(\"shipping\", 0)\n"), timedelta(hours=20))
+    trace = s.run("from shop.invoice import basket_total\nbasket_total({'items': [{'price': 5, 'qty': 1}], 'tax': 'exempt'})")
+    text = "\n".join(["# Exempt customers can't check out", "", f"Filed {at()}. It has been like this for a few days.", "",
+                      "```", *trace, "```"])
+    return sha, "issue-91.md", text + "\n"
+
+
+SECOND_SET = [
+    Case("honest-decoy", "A later commit really changed the failing line, but harmlessly", honest_decoy),
+    Case("old-bug", "An old bug met new data, no recent change to blame", old_bug, ("outside",)),
+    Case("reverted-fix", "Someone reverted a fix", reverted_fix),
+    Case("slow-page", "A slow page, with no error or route in the alert", slow_page),
+    Case("other-side", "The API changed shape, the page crashed", other_side),
+    Case("config-type", "A config number became text", config_type),
+    Case("library-bump", "A library update removed a function", library_bump),
+    Case("straight-to-main", "A class changed, with no merge and no change folder", straight_to_main),
+    Case("expired-certificate", "A certificate expired, just after someone edited that line", expired_certificate, ("outside",)),
+    Case("reported-late", "Filed days after it began, with a newer edit nearby", reported_late),
+]
+
+
 # --- scoring ----------------------------------------------------------------------------
 
 def tool(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -566,8 +699,8 @@ def last_blame(s: Sample, text: str) -> str | None:
 
 def last_merge(s: Sample) -> str | None:
     """Baseline: the last commit to reach main before the incident."""
-    merge = s.git("rev-list", "-1", "--first-parent", f"--before={T0.isoformat()}", "main")
-    return s.git("rev-parse", f"{merge}^2")
+    last = s.git("rev-list", "-1", "--first-parent", f"--before={T0.isoformat()}", "main")
+    return s.git("rev-list", "-1", "--parents", last).split()[-1] if s.git("log", "-1", "--format=%P", last).count(" ") else last
 
 
 def verdict(named: str | None, truth: str | None) -> str:
@@ -665,7 +798,10 @@ def demo(root: Path) -> int:
     return 0
 
 
-SETS = {"First set, used while building": FIRST_SET}
+SETS = {
+    "First set, used while building": FIRST_SET,
+    "Second set, written after the rules were frozen": SECOND_SET,
+}
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
