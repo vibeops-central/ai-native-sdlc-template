@@ -84,6 +84,27 @@ def test_masks(text, secret):
     assert secret not in masked and "[masked" in masked
 
 
+@pytest.mark.parametrize("text", [
+    '{"accessToken": "hunter2"}', "dbPassword=hunter2", 'AccountKey="hunter2"', "PGPASSWORD=hunter2", "SECRET_KEY=hunter2",
+    "secret_key_base: hunter2", "--password hunter2 --verbose", '{:password=>"hunter2"}', "password      = hunter2",
+    "Cookie: a=1; sid=hunter2; b=2", "Authorization: Token hunter2", "('Authorization', 'ApiKey hunter2')",
+    'Authorization: Digest username="x", response="hunter2"', "passphrase: correct horse hunter2",
+    "redis://:hunter2@cache:6379", '"https:\\/\\/shop:hunter2@localhost\\/x"', "<password>hunter2</password>",
+    r'"b": "{\\\"password\\\":\\\"hunter2\\\"}"', r'"password": "pa\"ss hunter2"', '"phone_number": 27825550142', "customerFirstName='Naledi'",
+])
+def test_masks_the_shapes_that_logs_use(text):
+    masked = incident.Masker().line(text)
+    assert not re.search("hunter2|27825550142|Naledi", masked) and "[masked" in masked
+
+
+@pytest.mark.parametrize("text", [
+    "jwt.InvalidToken: Signature verification failed", "TypeError: f() missing 1 required argument: 'token'",
+    "2026-11-20T10:00:00Z ERROR 12 users got a cookie, author: unknown", "shop.AuthError: monkey=1 tokenizer=fast",
+])
+def test_masking_leaves_errors_alone(text):
+    assert incident.Masker().line(text) == text
+
+
 def test_masking_keeps_what_the_search_needs():
     for text in ("2026-11-20T10:00:00.123Z ERROR", 'File "/srv/app/src/shop/orders.py", line 27, in load_order',
                  "commit 4210ad89e5b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4", "KeyError: 'currency'", "took 1234567 ms, 127.0.0.1"):

@@ -81,20 +81,34 @@ def luhn(digits: str) -> bool:
 class Masker:
     """Replaces secrets and personal details. The same value always gets the same number."""
 
-    SECRET_KEYS = (r"pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|auth|"
+    SECRET_KEYS = (r"(?:[a-z0-9]{1,20})?pass(?:words?|wd|phrase)|pass|pwd|secrets?|tokens?|api[_-]?key|access[_-]?key|auth|"
+                   r"(?:secret|signing|encryption|master|account|shared)[_-]?key(?:[_-]?base)?|"
                    r"authorization|credentials?|private[_-]?key|session(?:[_-]?id)?|cookie|signature|otp|pin|cvv")
-    PERSON_KEYS = (r"e?mail|phone|mobile|cell|msisdn|first[_ -]?name|last[_ -]?name|full[_ -]?name|surname|"
+    # The same endings in accessToken, dbPassword and AccountKey, where no _ or - marks the last word.
+    SECRET_CAMEL = (r"Pass(?:word|wd|phrase)?|Pwd|Secret|Token|(?:Api|API|Access|Secret|Signing|Encryption|Master|Account|"
+                    r"Shared|Private)Key|Auth|Authorization|Credentials?|Session(?:I[dD])?|Cookie|Signature|O(?:tp|TP)|P(?:in|IN)|C(?:vv|VV)")
+    PERSON_CAMEL = (r"Email|EmailAddress|(?:Phone|Mobile|Cell|I[dD]|Account)Number|Phone|Mobile|(?:First|Last|Full|User|"
+                    r"Customer|Contact)Name|Surname|Address|Street|Passport|S(?:sn|SN)|DateOfBirth|D(?:ob|OB)|I(?:ban|BAN)")
+    PERSON_KEYS = (r"e?mail|(?:phone|mobile|cell)(?:[_ -]?number)?|msisdn|first[_ -]?name|last[_ -]?name|full[_ -]?name|surname|"
                    r"user[_ -]?name|customer[_ -]?name|contact[_ -]?name|address|street|id[_ -]?number|passport|"
                    r"ssn|date[_ -]?of[_ -]?birth|dob|account[_ -]?number|iban")
     TOKENS = re.compile(
         r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}"
         r"|\bsk-[A-Za-z0-9_-]{16,}|\b[srp]k_(?:live|test)_[A-Za-z0-9]{10,}|\bxox[abeoprs]-[A-Za-z0-9-]{10,}"
-        r"|\bAIza[\w-]{30,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*")
+        r"|\bAIza[\w-]{30,}|\bwhsec_[A-Za-z0-9]{10,}|\bnpm_[A-Za-z0-9]{20,}|\bSG\.[\w-]{10,}\.[\w-]{10,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*")
     BEARER = re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9+/=._~-]{8,}", re.I)
-    URL_LOGIN = re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://)[^\s/@:]{1,200}:[^\s/@]{1,200}@", re.I)
+    URL_LOGIN = re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}:(?:\\?/){2})[^\s/@:]{0,200}:[^\s/]{1,200}@", re.I)
     # key=value, key: value, "key": "value" and "key": 123, with any prefix on the key (db_password).
-    KEYED = (r"""((?<![A-Za-z0-9])(?:[A-Za-z0-9]{{1,30}}[_-]){{0,4}}(?:{keys})(\\?["']?)\s{{0,3}}[=:]\s{{0,3}})"""
-             r"""(\\?"(?:[^"\\]|\\[^"])*\\?"|'[^']*'|[^\s,;&"'}})\]]+)""")
+    KEYED = (r"""((?<![A-Za-z0-9])(?:[A-Za-z0-9]{{1,30}}[_-]){{0,4}}(?:{keys})(\\*["']?)\s{{0,12}}(?:=>|[=:])\s{{0,12}})""")
+    VALUE = r"""("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\\+["'](?:(?!\\+["']).)*\\+["']|[^\s,;&"'})\]]+)"""
+    CAMEL = r"""((?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]{{0,40}}?(?:{keys})(\\*["']?)\s{{0,12}}(?:=>|[=:])\s{{0,12}})"""
+    # Headers and flags whose secret is not the one word after the key.
+    COOKIE = re.compile(r"""(\b(?:set-)?cookie\\*["']?\s{0,12}(?:=>|[:=,])\s{0,12}\\*["']?)"""
+                        r"""([^\s;,="'\\]+=[^\s;"'\\]*(?:;\s{0,3}[^\s;="'\\]+(?:=[^\s;"'\\]*)?)*)""", re.I)
+    SCHEME = re.compile(r"""(\bauthorization\\*["']?\s{0,12}(?:=>|[:=,])\s{0,12}\\*["']?)"""
+                        r"""((?:token|api-?key|key|negotiate|ntlm)\s+[^\s"'\\,;]+|(?:digest|aws4-hmac-sha256|hawk|oauth)\s.*)""", re.I)
+    PHRASE = re.compile(r"""(pass[_ -]?phrase\s{0,12}[=:]\s{0,12})([^\s"'\\[].*)""", re.I)
+    FLAG = re.compile(r"""((?<![\w-])--(?:[a-z0-9]{1,20}-){0,3}(?:password|passwd|pwd|token|secret|key)(\b)\s{1,3})(?!-)""" + VALUE, re.I)
     EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,6}\b")
     CARD = re.compile(r"(?<![\w.-])\d(?:[ -]?\d){12,18}(?![\w-])")
     PHONE = re.compile(r"(?<![\w.:-])(?:\+\d{1,3}[ -]?(?:\(?\d{1,4}\)?[ -]?){1,4}\d{2,4}|0\d{2}[ -]\d{3}[ -]\d{4}|0\d{9})(?![\w-])")
@@ -108,8 +122,11 @@ class Masker:
 
     def __init__(self) -> None:
         self.seen: dict[tuple[str, str], int] = {}
-        self.secret = re.compile(self.KEYED.format(keys=self.SECRET_KEYS), re.I)
-        self.person = re.compile(self.KEYED.format(keys=self.PERSON_KEYS), re.I)
+        self.secret = re.compile(self.KEYED.format(keys=self.SECRET_KEYS) + self.VALUE, re.I)
+        self.person = re.compile(self.KEYED.format(keys=self.PERSON_KEYS) + self.VALUE, re.I)
+        self.secret_camel = re.compile(self.CAMEL.format(keys=self.SECRET_CAMEL) + self.VALUE)
+        self.person_camel = re.compile(self.CAMEL.format(keys=self.PERSON_CAMEL) + self.VALUE)
+        self.xml = re.compile(rf"(<(?:[\w-]{{1,30}}:)?[\w-]{{0,30}}?(?:{self.SECRET_KEYS}|{self.PERSON_KEYS})>)([^<>]{{1,400}})(?=</)", re.I)
 
     def tag(self, kind: str, value: str) -> str:
         numbers = [n for (k, _), n in self.seen.items() if k == kind]
@@ -118,7 +135,11 @@ class Masker:
 
     def keyed(self, m: re.Match, kind: str) -> str:
         value = m[3]
-        quote = next((q for q in ('\\"', '"', "'") if value.startswith(q)), "")
+        # "InvalidToken: no such user" is an error and not a key, unlike InvalidToken="..." or "InvalidToken": ...
+        if m[1][0].isupper() and not m[1].isupper() and not m[2] and ":" in m[1] and kind.startswith("camel"):
+            return m[0]
+        kind = kind.removeprefix("camel ")
+        quote = re.match(r"""\\*["']|""", value)[0]
         bare = value.strip("\\\"'")
         if not bare or bare.startswith("[masked") or bare in ("null", "None", "true", "false", "{", "[", "[{"):
             return m[0]
@@ -139,9 +160,15 @@ class Masker:
         text = self.URL_LOGIN.sub(lambda m: f"{m[1]}{self.tag('login', m[0])}@", text)
         text = self.BEARER.sub(lambda m: f"{m[1]} {self.tag('secret', m[0])}", text)
         text = self.TOKENS.sub(lambda m: self.tag("secret", m[0]), text)
+        for pattern in (self.COOKIE, self.SCHEME, self.PHRASE):
+            text = pattern.sub(lambda m: m[0] if m[2].startswith("[masked") else f"{m[1]}{self.tag('secret', m[2])}", text)
+        text = self.FLAG.sub(lambda m: self.keyed(m, "secret"), text)
+        text = self.xml.sub(lambda m: f"{m[1]}{self.tag('secret', m[2])}", text)
         text = self.secret.sub(lambda m: self.keyed(m, "secret"), text)
+        text = self.secret_camel.sub(lambda m: self.keyed(m, "camel secret"), text)
         text = self.EMAIL.sub(lambda m: self.tag("email", m[0].lower()), text)
         text = self.person.sub(lambda m: self.keyed(m, "detail"), text)
+        text = self.person_camel.sub(lambda m: self.keyed(m, "camel detail"), text)
         text = self.NAMED.sub(self.named, text)
         text = self.CARD.sub(self.digits, text)
         text = self.PHONE.sub(lambda m: self.tag("phone", re.sub(r"\D", "", m[0])), text)
