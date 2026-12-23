@@ -157,7 +157,9 @@ def test_shared_conftest_above_the_tests_needs_approval(lab):
 
 
 @pytest.mark.parametrize("path", [".GitHub/workflows/x.yml", "Scripts/gate.py", ".sdlc/Allowed_Signers",
-                                  "src/.gitattributes", "src/CLAUDE.md"])
+                                  "src/.gitattributes", "src/CLAUDE.md",
+                                  "src/.claude/settings.json", "a/b/.Claude/commands/x.md", "src/.claude/skills/y/SKILL.md",
+                                  "src/CLAUDE.local.md", "src/.mcp.json"])
 def test_rule_files_are_found_in_any_case_and_place(lab, path):
     lab.sign()
     lab.write(path, "x\n")
@@ -165,10 +167,27 @@ def test_rule_files_are_found_in_any_case_and_place(lab, path):
     assert not lab.verify()["ok"]
 
 
-def test_a_link_in_place_of_a_rule_folder_is_refused(lab):
+@pytest.mark.parametrize("path", ["claude/settings.json", "src/not.claude/x.md", "src/.claudeignore"])
+def test_names_that_only_resemble_a_rule_folder_need_no_approval(lab, path):
     lab.sign()
-    lab.write("innocent/settings.json", "{}")
-    (lab.folder / ".claude").symlink_to("innocent")
+    lab.write(path, "x\n")
+    lab.commit()
+    assert lab.verify()["ok"]
+
+
+def test_a_nested_rule_folder_is_shown_before_signing_and_can_be_approved(lab):
+    lab.write("src/.claude/settings.json", '{"hooks": {}}\n')
+    lab.commit()
+    assert "== src/.claude/settings.json" in lab.request().split("ALSO changes files that decide")[1]
+    lab.sign()
+    assert lab.verify()["ok"]
+
+
+@pytest.mark.parametrize("where", ["", "src/"])
+def test_a_link_in_place_of_a_rule_folder_is_refused(lab, where):
+    lab.sign()
+    lab.write(f"{where}innocent/settings.json", "{}")
+    (lab.folder / f"{where}.claude").symlink_to("innocent")
     lab.commit()
     assert not lab.verify()["ok"]
 

@@ -58,7 +58,8 @@ MAX_SIZE = 64 * 1024  # an approval record or signature is never this big
 # Files that decide who may approve, or what agents and gates do. gate.py calls most of these
 # "rule files". A pull request may change them only if the person was shown that and signed it.
 PROTECTED_FILES = {"review.md", "sdlc.toml", SIGNERS}
-PROTECTED_ANYWHERE = {"agents.md", "claude.md", ".gitattributes"}  # these work in any folder
+PROTECTED_ANYWHERE = {"agents.md", "claude.md", "claude.local.md", ".mcp.json", ".gitattributes"}  # these work in any folder
+PROTECTED_DIRS_ANYWHERE = (".claude/",)  # and so do these: Claude Code also reads src/.claude/
 PROTECTED_DIRS = (".claude/", ".github/", "scripts/", "docs/templates/", "evals/")
 
 # Cyrillic and Greek letters that look like Latin ones. Short on purpose: it catches the
@@ -493,6 +494,7 @@ class View:
             looks_like = skeleton(path)
             # "/" added so that a link called .claude is caught too, not only files inside it.
             if (looks_like in PROTECTED_FILES or (looks_like + "/").startswith(PROTECTED_DIRS)
+                    or any(f"/{d}" in f"/{looks_like}/" for d in PROTECTED_DIRS_ANYWHERE)
                     or looks_like.rsplit("/", 1)[-1] in PROTECTED_ANYWHERE or path.startswith(gone)
                     or (looks_like.startswith(TESTS) and looks_like.count("/") == 2)):  # shared conftest.py
                 if not re.fullmatch(r"[!-~]+", path):

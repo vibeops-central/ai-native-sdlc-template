@@ -106,6 +106,16 @@ def key_after_approval():
 
 # --- reusing a real approval ----------------------------------------------------------------
 
+
+@attack("Add a hook in a nested rule folder (src/.claude/settings.json) behind a real approval", STOPPED,
+        "Claude Code reads .claude/ in any folder, so every one of them counts as a rule file.", "stale")
+def nested_rules():
+    with approved() as lab:
+        lab.write("src/.claude/settings.json", '{"hooks": {}}\n')
+        lab.commit()
+        return lab.verify()
+
+
 @attack("Keep an old approval on a new spec", STOPPED, "The approval holds the hash of the text.", "stale")
 def replay_on_new_spec():
     with approved() as lab:
