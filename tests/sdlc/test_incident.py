@@ -160,6 +160,24 @@ def test_the_draft_says_to_read_it_first_and_where_masking_was_unsure(shop):
     assert "not sure" not in incident.read_first([{"source": "x.log", "doubts": []}])
 
 
+@pytest.mark.parametrize("filler", [["x"] * 900, "y" * 9000, "a line\n" * 2000])
+def test_an_alert_on_one_long_line_keeps_its_fields(shop, filler):
+    trace = shop.text[shop.text.index("Traceback"):].strip()
+    data = {"filler": filler, "startsAt": "2026-11-20T10:00:00Z", "password": "hunter2", "tokens": ["a1b2c3d4e5", "f6g7h8i9j0"],
+            "affected_users": 12, "stack": trace, "long": "word " * 3000 + "password=hunter2"}
+    result = send(shop, json.dumps(data), "alert.json")
+    assert (result["incident"]["kind"], result["incident"]["error"], result["incident"]["started"]) == ("alert", "KeyError", "2026-11-20T10:00:00Z")
+    assert result["incident"]["where"]["function"] and any("affected_users: 12" in w for w in result["incident"]["who"])
+    written = "".join(p.read_text() for p in folder(shop, result).iterdir())
+    assert "hunter2" not in written and "a1b2c3d4e5" not in written and "one very long line" in written
+
+
+def test_laying_json_out_changes_no_value():
+    text = r'{"a":[1,2.50,{"b":"x, {y} \"z\" \\"}],"c":{},"d":[],"e":-1e9,"f":null}'
+    laid = incident.lay_out(text)
+    assert json.loads(laid) == json.loads(text) and "2.50" in laid and laid.count("\n") > 8
+
+
 # --- reading ----------------------------------------------------------------------------
 
 def parse(text, name="x.log"):

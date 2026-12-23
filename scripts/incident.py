@@ -48,6 +48,7 @@ RECORD = "incident.json"
 EVIDENCE = "evidence.md"
 MAX_BYTES = 5_000_000
 MAX_LINE = 2_000
+MAX_STRING = 8_000  # the same, for one string inside JSON
 SPARE = 400  # read a little further than MAX_LINE, so that a secret at the cut is still whole
 MAX_COMMITS = 400
 UNSURE = "can't tell"
@@ -344,6 +345,40 @@ HIDDEN = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u206
 ANSI = re.compile("\x1b\\[[0-9;?]*[A-Za-z]")
 
 
+def lay_out(text: str) -> str:
+    """JSON with one field to a line. The strings and numbers are copied, not rewritten. A very
+    long string keeps its start and its end, because the end of a trace says what failed."""
+    out, depth = [], 0
+    for m in re.finditer(r'"(?:[^"\\]|\\.)*"|[\[\]{},]|[^\s"\[\]{},]+', text):
+        t = m[0]
+        if t in ("{", "["):
+            depth += 1
+            out.append(t + "\n" + " " * depth)
+        elif t in ("}", "]"):
+            depth = max(depth - 1, 0)
+            out.append("\n" + " " * depth + t)
+        elif t == ",":
+            out.append(",\n" + " " * depth)
+        else:
+            out.append(t + " " if t == ":" else t)
+    return "".join(out)
+
+
+def shorten(line: str) -> str:
+    """Cut a JSON string that is still too long after masking, and leave the line valid JSON."""
+    if len(line) <= MAX_STRING:
+        return line
+    m = re.fullmatch(r'(\s*(?:"(?:[^"\\]|\\.)*"\s*:\s*)?")(.*)("\s*,?)', line)
+    if not m:
+        return line
+    half = (MAX_STRING - len(m[1])) // 2
+    head, tail = m[2][:half], m[2][-half:]
+    # Cut between two lines of the string where there are any, and never inside an escape.
+    if (at := head.rfind("\\n")) > 0 and (to := tail.find("\\n")) >= 0:
+        return f"{m[1]}{head[:at]}\\n[cut here]{tail[to:]}{m[3]}"
+    return f"{m[1]}{re.sub(r'(?:[^ ]{0,200})$', '', head)}[cut here]{m[3]}"
+
+
 def read_incident(path: Path) -> tuple[list[str], Masker]:
     """The file as masked, single-line strings. Nothing else in this script sees the raw text."""
     raw = path.read_bytes()
@@ -356,6 +391,12 @@ def read_incident(path: Path) -> tuple[list[str], Masker]:
     # JSON can spell any letter as \u0061, which would walk past the masking.
     text = re.sub(r"(?<!\\)\\u00([2-7][0-9a-fA-F])",
                   lambda m: c if (c := chr(int(m[1], 16))) not in '"\\\x7f' else m[0], text)
+    if text.lstrip("\ufeff \n\r\t")[:1] in ("{", "[") and max(map(len, BREAKS.split(text))) > MAX_LINE:
+        with contextlib.suppress(ValueError, RecursionError):
+            json.loads(text.lstrip("\ufeff"))
+            masker.notes.append("The file was JSON on one very long line, so it is quoted here with one field to a line.")
+            clean = [HIDDEN.sub("", ANSI.sub("", l)) for l in BREAKS.split(lay_out(text.lstrip("\ufeff")))]
+            return [shorten(l) for l in masker.lines(clean)], masker
     lines = [HIDDEN.sub("", ANSI.sub("", l)).replace("\t", "    ")[:MAX_LINE + SPARE] for l in BREAKS.split(text)]
     # Cut after masking, and drop the last part of a long line: half a secret has no known shape.
     long = [len(l) == MAX_LINE + SPARE for l in lines]
