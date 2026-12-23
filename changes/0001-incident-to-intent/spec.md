@@ -27,8 +27,11 @@ Risk: higher
 
 ## Edge cases
 - The file is empty, over 5 MB or not UTF-8: it stops with a reason, or reads what it can.
-- The incident gives no time: timing is not used, and the intent says so.
-- The error is about the network, the disk, memory or a certificate: only a name from the error
+- The incident gives no time: timing is not used, and the intent says so. A commit is named only if
+  it wrote the failing line, because any other could be the fix, made afterwards.
+- The time has no zone: it is read as UTC and the intent says so. A commit that may not have been
+  live yet is not named, and if commits went live in the 12 hours after, it says "can't tell".
+- The error is about the network, a time limit, another service, the disk, memory or a certificate: only a name from the error
   in the diff can point to a commit.
 - The trace's line does not match the repo: it says the running code may differ.
 - The incident comes back after its change is `done`: a new change starts, and says so.

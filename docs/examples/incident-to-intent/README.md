@@ -52,14 +52,18 @@ and the rules, so real incidents will be harder still.
 
 ## What doesn't work yet
 
-- It is fooled when a later, harmless commit changed the failing line. It named the wrong commit
+- It is fooled when another, harmless commit changed the failing line. It named the wrong commit
   with "medium" confidence, and that is still so.
 - It can't follow a cause into another language, a config value, or a slow page with no error.
 - Only Python gets a regression test, and only for plain functions whose input is in the log. It
   drafted one for 5 of the first 12 incidents and 1 of the 10 harder ones.
 - Traces in Python and JavaScript are tested. Other languages go through a general pattern that
   nobody has tried on real traces.
-- Masking knows common shapes. A name in the middle of a sentence gets through.
+- Masking knows common shapes. A name in the middle of a sentence gets through. So does a secret
+  with no key beside it: "password is x", a list of tokens, or a `name:` line followed by a `value:` line.
+- If the incident has no time, or a time with no zone, it names a commit only when that commit wrote
+  the failing line or is clearly old enough. Otherwise it says "can't tell" and why.
+- An alert whose JSON is one line of over 2,000 characters is read as plain text, so its fields are lost.
 - Two tests in `tests/sdlc/test_template.py` fail while any change folder besides 0000 is on the
   branch. See the open questions in `changes/0001-incident-to-intent/spec.md`.
 - The page has not been looked at in a browser. None was installed where it was built.
