@@ -338,10 +338,15 @@ def sha(data: bytes) -> str:
 
 # --- text a person can trust ------------------------------------------------------------
 
+# Characters that show nothing but that Unicode files under letters, marks or symbols: fillers,
+# joiners and variation selectors.
+UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
+
+
 def visible(text: str) -> str:
     """Show control and invisible characters instead of letting them act on the terminal."""
     return "".join(
-        c if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")
+        c if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") and not UNSEEN.match(c)
         else f"<U+{ord(c):04X}>" for c in text)
 
 
@@ -361,7 +366,7 @@ def oddities(text: str) -> list[str]:
 
 def skeleton(path: str) -> str:
     """What a path looks like to a person, or on a case-insensitive disk."""
-    plain = "".join(c for c in unicodedata.normalize("NFKC", path) if unicodedata.category(c) != "Cf")
+    plain = "".join(c for c in unicodedata.normalize("NFKC", path) if visible(c) == c)
     return plain.translate(LOOKALIKES).casefold()
 
 

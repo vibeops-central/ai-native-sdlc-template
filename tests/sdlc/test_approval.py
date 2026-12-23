@@ -340,6 +340,14 @@ def test_request_shows_only_what_changed_since_the_last_real_approval(lab):
     assert "Last approved by ada" in out and "NOT covered by your signature" in out and "src/example/greet.py" in out
 
 
+@pytest.mark.parametrize("unseen", ["\u200b", "\u3164", "\u2800", "\ufe0f", "\U000e0101", "\u034f"])
+def test_request_shows_characters_that_look_like_nothing(lab, unseen):
+    lab.edit(SPEC, "raises `ValueError`", f"raises{unseen} `ValueError`")
+    lab.commit()
+    out = lab.request()
+    assert unseen not in out and f"<U+{ord(unseen):04X}>" in out and "LOOK TWICE" in out
+
+
 # --- the real ssh-keygen, where there is one -----------------------------------------------------------
 
 @pytest.mark.skipif(not shutil.which("ssh-keygen"), reason="needs OpenSSH's ssh-keygen")
