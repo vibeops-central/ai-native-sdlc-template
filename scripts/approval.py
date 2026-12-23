@@ -571,7 +571,7 @@ def check_signature(view: View, data: bytes, armored: bytes) -> tuple[Record, st
     if datetime.strptime(record.at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) > now + timedelta(days=1):
         raise Problem("tampered", f"it is dated in the future ({record.at})")
     for option, wrong in (("valid-after", "is not valid yet"), ("valid-before", "has expired")):
-        if signer.get(option):
+        if option in signer:
             digits = signer[option].rstrip("Z").ljust(14, "0")
             try:
                 limit = datetime.strptime(digits, "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)

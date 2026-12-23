@@ -208,6 +208,7 @@ def set_signers(lab, text):
     ('ada namespaces="git" {rest}', "not for an approval"),
     ('ada valid-before="20200101" {rest}', "has expired"),
     ('ada valid-after="29990101" {rest}', "is not valid yet"),
+    ('ada valid-before="" {rest}', "valid-before date on main can't be read"),
     ('ada verify-required {rest}', "did not check a PIN or fingerprint"),
     ('grace {rest}', "but grace's key signed it"),
 ])
