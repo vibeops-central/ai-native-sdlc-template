@@ -52,9 +52,8 @@ file, so the switch itself goes through the full loop.
 | Edits to approved acceptance tests are visible | Lock off: CI warning + hook log. Lock on: CI fails |
 | The agent can't edit approved tests or the lock, or run the lock | Lock on only: Claude Code hook (`.claude/hooks/`) |
 | Approved acceptance tests ran and passed (every test file, every test, read from the runner's report) | CI: `gate.py test` |
-| Setup says what kind of repo it is and how to run it ("none" is refused) | CI: `gate.py test`, through the tests of `0000-repo-init` |
 | Changes to test-runner config are visible | CI warning: `gate.py pr-check` |
-| The repo was run before the PR, the results match, and there is proof of each feature | Review, against `REVIEW.md` |
+| The PR shows the repo running, with results that match and proof of each feature | Review, against `REVIEW.md` |
 | Plan matches the diff, scope, evidence of "done", risk class | Review, against `REVIEW.md` |
 
 The hook covers Claude Code's file tools and obvious shell commands; it is a guardrail, not
@@ -186,8 +185,7 @@ a draft. Do it in one pull request:
 2. Follow `changes/0000-repo-init/plan.md`. In short:
    - Write your handle and the date in `changes/0000-repo-init/intent.md`.
    - In `.github/CODEOWNERS`, replace `@YOUR-HANDLE` and remove the `#` from each line.
-   - In `AGENTS.md`, fill in the four blanks under "Run the repo". Add at least one project
-     rule at the end.
+   - Add at least one project rule at the end of `AGENTS.md`.
    - In the branch protection settings for `main`, require the `gates` status check.
      If more than one person works in the repo, also require a review from Code Owners.
    - Set `Status: approved` in the change's `intent.md` and `spec.md`.

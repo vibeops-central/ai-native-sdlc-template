@@ -8,10 +8,9 @@ Commands run and their output (`python scripts/gate.py check`, `python scripts/g
 
 The run (see "Run the repo" in `AGENTS.md`):
 
-- Complete check (passed, failed, skipped, time):
-- Run with:
+- Complete check (passed, failed, skipped):
 - Results (expected, shown, match or not):
-- Proof, one per feature (a picture, the requests and responses, or the output):
+- Proof of each feature (a picture, the requests and responses, or the output):
 - Did not run, and why:
 
 ## Anything outside the plan
