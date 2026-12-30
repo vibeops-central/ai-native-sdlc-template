@@ -17,7 +17,8 @@ Every change goes through five steps, as files in `changes/<NNNN-slug>/`:
    intent must name its human owner (`Owner (human): @handle`).
 3. **Plan** (`plan.md`): the files you will touch and the order, small steps. Keep it true:
    if the work drifts from the plan, update the plan in the same commit.
-4. **Build**: make the acceptance tests pass. Add any other tests you like.
+4. **Build**: make the acceptance tests pass. Add any other tests you like. Then run
+   the repo end to end before you open the PR (see "Run the repo").
 5. **Review**: open a PR using the template. Another reviewer (a second agent, then a
    named human) checks it against `REVIEW.md`. You cannot approve your own work.
 
@@ -77,6 +78,32 @@ The repo's language is set by `language` in `sdlc.toml`: `python` (the default) 
 runner (pytest, or Vitest through `npx`; run `npm ci` first) and fails unless every test file
 ran and every test passed. A skipped test is not a pass. Never change test-runner config to
 make tests stop running; `pr-check` flags such changes for the reviewer.
+
+## Run the repo
+
+Filled in during setup. Every repository can be run. It can be more than one kind; run each.
+
+- Kind: `<app with screens, service, library or command-line tool>`
+- Run: `<the command that starts it or uses it, from a clean checkout>`
+- Complete check: `<the command that runs every test>`
+- Expected: `<where the expected results come from>`
+
+| Kind | What a run is | Proof |
+|---|---|---|
+| App with screens | Start everything and open it as a person would | A picture of each feature |
+| Service | Start it with what it depends on. Send real requests, and one bad one | The requests, the responses, and what it stored |
+| Library or command-line tool | Install it as a new user would, and use it on a small real example | The output |
+
+Before you open or update the PR of any change that is not docs-only:
+
+1. Run the complete check.
+2. Run the repo yourself, from a clean checkout of your branch. It is ready when it can do real
+   work, not when a health check answers.
+3. Compare each result the spec names with the expected one. Work out the expected one from the
+   input data, as the spec says, never from the repo's own code.
+4. Keep the proof of each feature the spec names, and look at it.
+5. Put all of it under "Evidence" in the PR. If a step could not run, say which one and why, and
+   don't call the change done.
 
 ## Project-specific rules
 

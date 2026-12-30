@@ -1,5 +1,6 @@
 """Tests for the template as shipped: change 0000-repo-init and the greet example."""
 
+import re
 import shutil
 import subprocess
 import sys
@@ -65,7 +66,10 @@ def test_setup_done_passes(fresh):
         l[2:] if l.startswith("# /") or l.startswith("# **") else l
         for l in codeowners.read_text().replace("@YOUR-HANDLE", "@ada").splitlines()) + "\n")
     agents = fresh / "AGENTS.md"
-    agents.write_text(agents.read_text() + "\n- Use type hints in all Python code.\n")
+    text = agents.read_text() + "\n- Use type hints in all Python code.\n"
+    for blank, value in (("Kind", "service"), ("Run", "make run"), ("Complete check", "make check"), ("Expected", "e2e/expected")):
+        text = re.sub(rf"^- {blank}: .*$", f"- {blank}: `{value}`", text, flags=re.M)
+    agents.write_text(text)
     assert run(fresh, "scripts/gate.py", "check")[0] == 0
     code, out = run(fresh, "scripts/gate.py", "test")
     assert code == 0, out

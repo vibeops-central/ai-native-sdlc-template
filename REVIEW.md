@@ -19,6 +19,9 @@ The author of a change (human or agent) cannot be its approver.
 - [ ] Lines were removed from `.sdlc/acceptance-edits.jsonl` (the log is append-only).
 - [ ] An eval in `evals/` was changed to make an agent pass more easily, without a reason.
 - [ ] The PR claims "done" without evidence (commands run and their output).
+- [ ] The PR does not show the repo running: no complete check, a result that does not match, or no
+      proof of a feature the spec names. If a step could not run, the PR must say why, and the
+      human approver must accept it.
 - [ ] A new dependency, network call, secret or permission appears without a reason.
 
 ## Check, and comment if it fails
@@ -27,6 +30,8 @@ The author of a change (human or agent) cannot be its approver.
       AGENTS.md, not only produce code that passes?
 - [ ] **Scope:** does it do only what the intent asks?
 - [ ] **Open questions:** anything parked in the spec or plan still unanswered?
+- [ ] **Run:** open each picture, response or output. Is each expected result worked out the way the spec
+      says, and not copied from the run?
 - [ ] **Size:** could a human read this diff properly? If not, ask for it to be split.
 - [ ] **Runner config:** if CI warns "this PR changes test-runner config", check it does not
       stop acceptance tests from running.
