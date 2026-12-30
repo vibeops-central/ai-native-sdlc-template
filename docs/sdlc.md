@@ -53,6 +53,7 @@ file, so the switch itself goes through the full loop.
 | The agent can't edit approved tests or the lock, or run the lock | Lock on only: Claude Code hook (`.claude/hooks/`) |
 | Approved acceptance tests ran and passed (every test file, every test, read from the runner's report) | CI: `gate.py test` |
 | Changes to test-runner config are visible | CI warning: `gate.py pr-check` |
+| The PR shows the repo running, with results that match and proof of each feature | Review, against `REVIEW.md` |
 | Plan matches the diff, scope, evidence of "done", risk class | Review, against `REVIEW.md` |
 
 The hook covers Claude Code's file tools and obvious shell commands; it is a guardrail, not
